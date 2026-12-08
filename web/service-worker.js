@@ -7,6 +7,7 @@ const cacheName = cachePrefix + APP_VERSION;
 const index = new URL(APP_SHELL, scope).href;
 const assets = new Set(APP_FILES.map(path => new URL(path, scope).href));
 const versionedAssets = new URL('assets/', scope).pathname;
+const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -26,6 +27,42 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data === 'LITTLE_LUGGAGE_RELOAD') event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('push', event => {
+  let task;
+  try { task = event.data?.json()?.task; } catch { /* Show a generic alert. */ }
+  const valid = typeof task === 'string' && taskIdPattern.test(task);
+  event.waitUntil(self.registration.showNotification('Little Luggage', {
+    body: 'You have a new trip task. Tap to open it.',
+    icon: new URL('icons/boy-and-suitcase-192.png', scope).href,
+    tag: valid ? 'trip-task-' + task : 'trip-task',
+    data: { task: valid ? task : null },
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const task = event.notification.data?.task;
+  const hash = typeof task === 'string' && taskIdPattern.test(task) ? 'task=' + task : 'tasks';
+  const target = new URL('#' + hash, scope).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = windows.find(client => {
+      const url = new URL(client.url);
+      return url.origin === scope.origin && [scope.pathname, scope.pathname + 'index.html'].includes(url.pathname);
+    });
+    if (existing) {
+      try {
+        const focused = await existing.focus();
+        if (focused) {
+          focused.postMessage({ type: 'OPEN_TRIP_TASK', hash });
+          return;
+        }
+      } catch { /* Open a window if the original one closed. */ }
+    }
+    await self.clients.openWindow(target);
+  })());
 });
 
 self.addEventListener('fetch', event => {

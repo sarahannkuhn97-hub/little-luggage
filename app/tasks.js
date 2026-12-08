@@ -5,6 +5,9 @@ let tasksAccount;
 let tasksRequest;
 let tasksLoaded = false;
 let tasksError = '';
+const taskLinkPattern = /^task=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+let linkedTask = location.hash.slice(1).match(taskLinkPattern)?.[1] ?? null;
+let focusLinkedTask = Boolean(linkedTask);
 const completingTasks = new Set();
 
 function taskAccount() {
@@ -67,7 +70,29 @@ function refreshTaskView() {
     const focus = list.contains(document.activeElement) ? document.activeElement.id : '';
     list.innerHTML = taskList();
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+    showLinkedTask();
   }
+}
+
+function showLinkedTask() {
+  if (page !== 'tasks' || editor.open || !focusLinkedTask || !tasksLoaded || !linkedTask) return;
+  const row = document.getElementById('linked-task-' + linkedTask);
+  if (row) {
+    focusLinkedTask = false;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'center' });
+  }
+}
+
+function openTaskFromNotification(hash) {
+  const task = hash.match(taskLinkPattern)?.[1]?.toLowerCase();
+  if (!task && hash !== 'tasks') return;
+  linkedTask = task ?? null;
+  focusLinkedTask = Boolean(task);
+  if (!inviteCode && !activation) history.replaceState(null, '', '#' + hash);
+  page = cloud.user() ? 'tasks' : 'family';
+  render();
+  if (page === 'tasks') syncTasks();
 }
 
 function taskList() {
@@ -77,7 +102,9 @@ function taskList() {
   const sent = tripTasks.filter(task => task.created_by === cloud.user());
   const heading = (label, rows, editable) => `<section class="task-group"><h2>${label}</h2>
     ${rows.length ? `<ul>${rows.map(task => taskRow(task, editable)).join('')}</ul>` : '<p class="muted">No tasks here yet.</p>'}</section>`;
+  const unavailable = linkedTask && tasksLoaded && !tripTasks.some(task => task.id === linkedTask);
   return `${tasksError ? `<p role="status">${tasksError}</p>` : ''}
+    ${unavailable ? '<p role="status">This task is no longer available to this account.</p>' : ''}
     ${tasksLoaded ? heading('Assigned to you', own, true) +
       (membership.role === 'owner' ? heading('Assigned by you', sent, false) : '') :
       tasksError ? '' : '<p class="muted">Loading your tasks…</p>'}`;
@@ -87,7 +114,7 @@ function taskRow(task, editable) {
   const trip = data.trips.find(entry => entry.id === task.trip_id);
   const details = [trip?.name || 'Trip', task.due_on && `Due ${formatDate(task.due_on)}`].filter(Boolean).join(' · ');
   const title = `<span><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(details)}</small></span>`;
-  return `<li class="task-row">${editable
+  return `<li class="task-row" ${linkedTask === task.id ? `id="linked-task-${task.id}" tabindex="-1"` : ''}>${editable
     ? `<label class="check"><input id="task-${task.id}" data-task-complete="${task.id}" type="checkbox" ${task.completed ? 'checked' : ''} ${completingTasks.has(task.id) ? 'disabled' : ''}>${title}</label>`
     : `${title}<span class="task-state ${task.completed ? 'done' : ''}">${task.completed ? 'Done' : 'To do'}</span>`}</li>`;
 }
@@ -95,7 +122,7 @@ function taskRow(task, editable) {
 function tasksPage() {
   return `<section class="card task-card"><div class="task-header"><h1>Trip tasks</h1>
     ${membership?.role === 'owner' ? '<button class="button primary" data-action="assign-tasks">Assign tasks</button>' : ''}
-    </div><div id="trip-task-list">${taskList()}</div></section>`;
+    </div>${window.LittleLuggagePush?.controls() ?? ''}<div id="trip-task-list">${taskList()}</div></section>`;
 }
 
 async function assignTasksForm(button) {

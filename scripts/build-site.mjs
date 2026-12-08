@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dist', 'site');
 const webFiles = [
-  'manifest.webmanifest', 'install.js', 'service-worker.js',
+  'manifest.webmanifest', 'install.js', 'push.js', 'service-worker.js',
   'icons/boy-and-suitcase-192.png', 'icons/boy-and-suitcase-512.png', 'icons/boy-and-suitcase-maskable-512.png',
 ];
 const appFiles = ['index.html', 'style.css', 'cloud.js', 'guides.js', 'tasks.js', 'packing.js', 'quick-add.js', 'suitcase.webp'];
@@ -30,7 +30,7 @@ async function emit(path, contents) {
 }
 
 let html = files.get('index.html').toString('utf8')
-  .replace('<script defer src="cloud.js">', '<script defer src="install.js"></script>\n  <script defer src="cloud.js">')
+  .replace('<script defer src="cloud.js">', '<script defer src="install.js"></script>\n  <script defer src="push.js"></script>\n  <script defer src="cloud.js">')
   .replace('</head>', `  <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/boy-and-suitcase-192.png">
 </head>`)

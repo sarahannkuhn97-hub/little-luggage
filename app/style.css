@@ -43,6 +43,8 @@ svg { width: 20px; height: 20px; flex: none; vertical-align: middle; }
 .task-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 50px; border-bottom: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
 .task-row .check { display: flex; align-items: center; flex: 1; gap: 10px; min-height: 44px; cursor: pointer; }
 .task-row small { display: block; }
+.task-row[id^="linked-task-"] { background: var(--tint); border-radius: 10px; padding-inline: 10px; }
+.task-notifications { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 14px; }
 .task-row label:has(:checked) strong { text-decoration: line-through; }
 .task-state { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--honey); font-size: .8rem; }
 .task-state.done { background: var(--tint); }

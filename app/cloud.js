@@ -109,6 +109,15 @@ const cloud = (() => {
     trips: family => api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),
     tasks: family => api(`${tasksPath}?family_id=eq.${family}&order=due_on.asc.nullslast,created_at.asc,id.asc`),
     taskAssignees: () => rpc('ll_task_assignees', {}),
+    enablePush: (device, subscription) => rpc('ll_push_enable', {
+      device, url: subscription.endpoint, public_key: subscription.keys.p256dh, secret: subscription.keys.auth,
+    }),
+    disablePush: device => rpc('ll_push_disable', { device }),
+    async pushKey() {
+      const response = await fetch(origin + '/functions/v1/task-push', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Couldn’t reach task notifications. Try again in a moment.');
+      return (await response.json()).publicKey;
+    },
     assignTasks: rows => api(tasksPath + '?on_conflict=id', {
       method: 'POST', body: rows, headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
     }),

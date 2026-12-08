@@ -82,6 +82,7 @@ function load(key = localKey) {
 let data = load();
 let page = /^#(packing|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1)
   : (location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
+if (linkedTask) page = cloud.user() ? 'tasks' : 'family';
 let mode = data.trips.find(trip => trip.id === data.active)?.returning ? 'back' : 'out';
 let guide = '1';
 let membership;
@@ -335,6 +336,7 @@ function render(focus) {
   }
   if (firstTrip) bindTripForm(app.querySelector('#first-trip'));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  showLinkedTask();
 }
 
 function packingPage(trip) {
@@ -554,6 +556,7 @@ app.addEventListener('submit', event => {
             throw error;
           }
           await connectFamily();
+          if (linkedTask && membership) page = 'tasks';
         }
         break;
       }
@@ -753,6 +756,8 @@ function finish(message, focus) {
 
 function selectPage(nextPage) {
   page = nextPage;
+  linkedTask = null;
+  focusLinkedTask = false;
   if (pwa && !inviteCode && !activation) history.replaceState(null, '', '#' + page);
 }
 
@@ -795,6 +800,7 @@ app.addEventListener('click', event => {
   if (next.edit) itemForm(trip, next.edit);
   if (next.action === 'new') tripForm();
   if (next.action === 'assign-tasks') assignTasksForm(button);
+  if (next.action === 'task-notifications') window.LittleLuggagePush?.toggle(button);
   if (next.action === 'guide-new') tripForm(guide);
   if (next.action === 'dates') datesForm(trip);
   if (next.action === 'add') openQuickAdd(trip, next.category);
@@ -808,7 +814,10 @@ app.addEventListener('click', event => {
   }, button);
   if (next.action === 'join') accountAction(() => joinFamily(inviteCode), button);
   if (next.action === 'logout') accountAction(async () => {
-    try { await cloud.logout(); }
+    try {
+      await window.LittleLuggagePush?.disable().catch(() => {});
+      await cloud.logout();
+    }
     finally { leaveShared(); }
   }, button);
   if (next.action === 'resend') accountAction(async () => {
@@ -888,6 +897,12 @@ if (cloud.user() || emailCallback) {
   });
 } else accountReady = true;
 window.addEventListener('offline', () => { membershipNeedsCheck = true; });
+navigator.serviceWorker?.addEventListener('message', event => {
+  if (event.data?.type === 'OPEN_TRIP_TASK' && typeof event.data.hash === 'string') {
+    openTaskFromNotification(event.data.hash);
+  }
+});
+editor.addEventListener('close', showLinkedTask);
 function syncFamily() {
   syncShared();
   syncTasks();
