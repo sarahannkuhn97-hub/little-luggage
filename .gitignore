@@ -1,0 +1,6 @@
+.toolchain/
+dist/
+local.properties
+*.jks
+*.keystore
+app/cloud-config.js
