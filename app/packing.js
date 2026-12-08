@@ -84,11 +84,17 @@ let sharedKey;
 let syncWork;
 let baseline = new Map();
 let pending = {};
-let pendingPhone = '';
-let inviteCode = new URLSearchParams(location.hash.slice(1)).get('join') ?? '';
+let pendingEmail = '';
+const openingLink = new URLSearchParams(location.hash.slice(1));
+let inviteCode = openingLink.get('join') ?? '';
+let activation = openingLink.get('invite') ?? '';
+const emailCallback = openingLink.get('type') === 'signup' && openingLink.has('access_token') && openingLink.has('refresh_token');
+if (emailCallback || activation) {
+  page = 'family';
+  history.replaceState(null, '', location.pathname + location.search + '#family');
+}
 let inviteLink = '';
 let accountMessage = '';
-let downloadLink = '';
 let accountBusy = false;
 let accountReady = false;
 
@@ -199,7 +205,6 @@ function leaveShared() {
     pending = {};
   }
   membership = null;
-  downloadLink = '';
   inviteLink = '';
   mode = currentTrip()?.returning ? 'back' : 'out';
 }
@@ -378,20 +383,23 @@ function guidesPage(trip) {
 }
 
 function familyPage() {
-  const phone = '<label>Mobile number<input name="phone" type="tel" autocomplete="tel" placeholder="e.g. 082 123 4567" required></label>';
+  const email = '<label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>';
   let body;
   if (!accountReady) body = '<p>Checking your account…</p>';
-  else if (!cloud.user() && pendingPhone) {
-    body = `<h2>Confirm your mobile number</h2><p class="muted">Enter the code sent to ${escapeHtml(pendingPhone)}.</p>
-      <form class="list-foot" data-account="verify">
-        <label>SMS code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
-        <button class="button primary" type="submit">Confirm number</button></form>
-      <div class="list-foot"><button class="button" data-action="resend">Send a new code</button>
-      <button class="button" data-action="switch-phone">Change number</button></div>`;
+  else if (activation) {
+    body = `<h2>Join your family</h2><p class="muted">Set a password for the email address your invite was created for.</p>
+      <form class="list-foot" data-account="activate">
+        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button class="button primary" type="submit">Set password and join</button>
+      </form>`;
+  } else if (!cloud.user() && pendingEmail) {
+    body = `<h2>Check your inbox</h2><p class="muted">Open the confirmation link sent to ${escapeHtml(pendingEmail)}, then sign in here.</p>
+      <div class="list-foot"><button class="button" data-action="resend">Resend email</button>
+      <button class="button" data-action="switch-email">Back to sign in</button></div>`;
   } else if (!cloud.user()) {
     body = `<h2>${inviteCode ? 'Join your family' : 'Sign in or create an account'}</h2>
-      <p class="muted">${inviteCode ? 'Use the mobile number your invite was sent to.' : 'Use your mobile number and password to share your trips.'}</p>
-      <form class="list-foot" data-account="credentials">${phone}
+      <p class="muted">${inviteCode ? 'Use the email address your invite was sent to.' : 'Use your email address and password to share your trips.'}</p>
+      <form class="list-foot" data-account="credentials">${email}
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <div class="account-actions"><button class="button primary" name="op" value="login" type="submit">Sign in</button>
         <button class="button" name="op" value="signup" type="submit">Create account</button></div>
@@ -405,15 +413,13 @@ function familyPage() {
   } else {
     const canImport = load().trips.some(trip => !trip.sample && !data.trips.some(shared => shared.id === trip.id));
     body = `<h2>Your family</h2><p class="muted">Your trip lists are shared with your family.</p>
-      ${membership.role === 'owner' ? `<form class="list-foot" data-account="invite"><h3>Invite your partner</h3>${phone}
+      ${membership.role === 'owner' ? `<form class="list-foot" data-account="invite"><h3>Invite your partner</h3>${email}
         <button class="button" type="submit">Create invite</button></form>` : ''}
-      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this link with your partner. It’s valid for two days and is tied to their mobile number.</p>
+      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your partner. It’s valid for one hour.</p>
         <button class="button primary list-foot" data-action="share-invite">Share invite</button>
         <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
       ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}
-      <div class="list-foot">${downloadLink
-        ? `<a class="button primary" href="${escapeHtml(downloadLink)}">Download Android APK</a>`
-        : '<button class="button" data-action="download">Get APK download link</button>'}</div>`;
+      <div class="list-foot"><button class="button primary" data-action="download">Download Android APK</button></div>`;
   }
   return `<h1 class="page-title">Family packing</h1><div class="stack subpage"><section class="card">
     ${body}
@@ -445,7 +451,6 @@ async function accountAction(action, button) {
     await action();
   } catch (error) {
     accountMessage = error.message;
-    if (error.code === 'phone_provider_disabled') accountMessage = 'SMS sign-up is awaiting provider setup.';
   } finally {
     accountBusy = false;
     render();
@@ -460,30 +465,30 @@ app.addEventListener('submit', event => {
   accountAction(async () => {
     switch (form.dataset.account) {
       case 'credentials': {
-        const phone = internationalPhone(values.get('phone'));
+        const email = accountEmail(values.get('email'));
         const password = values.get('password');
         if (event.submitter?.value === 'signup') {
           if (password.length < 8) throw new Error('Choose a password with at least eight characters.');
-          await cloud.signup(phone, password);
-          pendingPhone = phone;
+          await cloud.signup(email, password);
+          pendingEmail = email;
         } else {
-          try { await cloud.login(phone, password); }
+          try { await cloud.login(email, password); }
           catch (error) {
-            if (error.code === 'phone_not_confirmed') pendingPhone = phone;
+            if (error.code === 'email_not_confirmed') pendingEmail = email;
             throw error;
           }
           await connectFamily();
         }
         break;
       }
-      case 'verify':
-        await cloud.verify(pendingPhone, values.get('code'));
-        pendingPhone = '';
-        await connectFamily();
+      case 'activate':
+        await cloud.activate(activation, values.get('password'));
+        activation = '';
+        await joinFamily(inviteCode);
         break;
       case 'invite': {
-        const code = await cloud.invite(internationalPhone(values.get('phone')));
-        inviteLink = cloud.landing + '#join=' + code;
+        const link = await cloud.invite(accountEmail(values.get('email')));
+        inviteLink = cloud.landing + '#' + new URLSearchParams({ join: link.code, ...(link.activation ? { invite: link.activation } : {}) });
         break;
       }
       case 'join':
@@ -719,11 +724,11 @@ app.addEventListener('click', event => {
     finally { leaveShared(); }
   }, button);
   if (next.action === 'resend') accountAction(async () => {
-    await cloud.resend(pendingPhone);
-    accountMessage = 'A new confirmation code was sent.';
+    await cloud.resend(pendingEmail);
+    accountMessage = 'A new confirmation email was sent.';
   }, button);
-  if (next.action === 'switch-phone') {
-    pendingPhone = '';
+  if (next.action === 'switch-email') {
+    pendingEmail = '';
     render();
   }
   if (next.action === 'share-invite') {
@@ -736,7 +741,11 @@ app.addEventListener('click', event => {
     }, button);
   }
   if (next.action === 'download') accountAction(async () => {
-    try { downloadLink = await cloud.download(membership.family_id); }
+    try {
+      const url = await cloud.download();
+      if (device) device.downloadApk(url);
+      else window.location.assign(url);
+    }
     catch (error) {
       if (error.status === 404 || error.status === 400) throw new Error('The APK hasn’t been added to this family yet.');
       throw error;
@@ -777,8 +786,11 @@ window.addEventListener('storage', event => {
   render();
 });
 
-if (cloud.user()) {
-  connectFamily().catch(error => {
+if (cloud.user() || emailCallback) {
+  (async () => {
+    if (emailCallback) await cloud.confirmEmail(openingLink);
+    if (cloud.user()) await connectFamily();
+  })().catch(error => {
     leaveShared();
     accountMessage = error.message;
   }).finally(() => {

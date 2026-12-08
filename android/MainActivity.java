@@ -94,12 +94,28 @@ public final class MainActivity extends Activity {
     private final class DeviceBridge {
         @JavascriptInterface
         public void shareInvite(String link) {
-            if (link == null || !link.matches("https://sarahannkuhn97-hub\\.github\\.io/little-luggage/app/#join=[0-9a-f]{64}")) return;
+            if (link == null || !link.matches("https://sarahannkuhn97-hub\\.github\\.io/little-luggage/app/#join=[0-9a-f]{64}(&invite=[0-9a-f]{64})?")) return;
             runOnUiThread(() -> {
                 Intent share = new Intent(Intent.ACTION_SEND);
                 share.setType("text/plain");
                 share.putExtra(Intent.EXTRA_TEXT, "Join my family on Little Luggage: " + link);
                 startActivity(Intent.createChooser(share, "Share your family invite"));
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadApk(String link) {
+            if (link == null) return;
+            Uri url = Uri.parse(link);
+            if (!"https".equals(url.getScheme()) || !CLOUD_HOST.equals(url.getHost()) || url.getPort() != -1
+                    || !"/storage/v1/object/sign/little-luggage-builds/Little-Luggage.apk".equals(url.getPath())
+                    || url.getQueryParameter("token") == null) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, url));
+                } catch (ActivityNotFoundException ignored) {
+                    Toast.makeText(MainActivity.this, "No browser is available to download the app.", Toast.LENGTH_SHORT).show();
+                }
             });
         }
 

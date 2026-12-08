@@ -73,24 +73,31 @@ const cloud = (() => {
   return {
     user: () => session?.user?.id,
     landing,
-    async signup(phone, password) {
-      const result = await auth('signup', { phone, password, channel: 'sms' });
-      if (result?.access_token) throw new Error('Phone confirmation must be enabled by the project administrator.');
+    async signup(email, password) {
+      const result = await auth('signup?redirect_to=' + encodeURIComponent(landing), { email, password });
+      if (result?.access_token) throw new Error('Email confirmation must be enabled by the project administrator.');
     },
-    async login(phone, password) {
-      acceptSession(await auth('token?grant_type=password', { phone, password }));
+    async login(email, password) {
+      acceptSession(await auth('token?grant_type=password', { email, password }));
     },
-    async verify(phone, code) {
-      acceptSession(await auth('verify', { type: 'sms', phone, token: code }));
+    async confirmEmail(params) {
+      const accessToken = params.get('access_token');
+      const user = await request('/auth/v1/user', { token: accessToken });
+      if (!user?.email_confirmed_at) throw new Error('This confirmation link could not be verified.');
+      acceptSession({ user, access_token: accessToken, refresh_token: params.get('refresh_token'), expires_in: Number(params.get('expires_in')) || 3600 });
     },
-    resend: phone => auth('resend', { type: 'sms', phone }),
+    async activate(activation, password) {
+      acceptSession(await auth('verify', { type: 'invite', token_hash: activation }));
+      await api('/auth/v1/user', { method: 'PUT', body: { password } });
+    },
+    resend: email => auth('resend?redirect_to=' + encodeURIComponent(landing), { type: 'signup', email }),
     async logout() {
       try { if (session) await api('/auth/v1/logout?scope=local', { method: 'POST' }); }
       finally { storeSession(null); }
     },
     membership: async () => (await api('/rest/v1/ll_members?select=family_id,role&limit=1'))[0] ?? null,
     create: () => rpc('ll_create_family', {}),
-    invite: phone => rpc('ll_invite', { invite_phone: phone }),
+    invite: email => api('/functions/v1/family-invite', { method: 'POST', body: { email } }),
     join: code => rpc('ll_join', { invite_code: code }),
     trips: family => api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),
     async write(family, trip, revision) {
@@ -103,8 +110,8 @@ const cloud = (() => {
       });
       return rows[0] ?? null;
     },
-    async download(family) {
-      const path = `little-luggage-builds/${family}/${downloadName}`;
+    async download() {
+      const path = 'little-luggage-builds/' + downloadName;
       const { signedURL } = await api('/storage/v1/object/sign/' + path, {
         method: 'POST', body: { expiresIn: 120 },
       });
@@ -118,11 +125,10 @@ const cloud = (() => {
   };
 })();
 
-function internationalPhone(raw) {
-  const phone = raw.trim().replace(/[\s().-]/g, '');
-  const e164 = /^0[1-9]\d{8}$/.test(phone) ? '+27' + phone.slice(1) : phone.replace(/^00/, '+');
-  if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error('Enter a South African mobile number or include your country code, for example +27.');
-  return e164;
+function accountEmail(raw) {
+  const email = raw.trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+  return email;
 }
 
 function mergeTrip(base, local, remote) {

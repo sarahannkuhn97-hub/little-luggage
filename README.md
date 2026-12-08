@@ -22,13 +22,13 @@ The script signs and verifies `dist/Little-Luggage.apk`. Keep the generated, ign
 
 ## Family sharing
 
-Each parent uses their own mobile number and password and confirms the number by SMS. One parent creates the family, enters their partner’s mobile number, and shares the invitation from the Family screen. The invitation expires in two days and can be redeemed once, by the verified number it was created for.
+Each parent uses their own email address and password. The project owner signs up with their Supabase team email and opens the confirmation email. Then they create a family, enter their partner’s email, and share the one-time setup link from the Family screen. The link lets a new family member set their password and join within one hour.
 
 Trips sync to Supabase after you create or join a family. If you used a local build first, choose **Copy trips from this device** when you’re ready to share those trips. Shared checklists refresh while the app is open, and offline edits are saved on the device and retried when you reconnect.
 
-The [family download page](https://sarahannkuhn97-hub.github.io/little-luggage/app/#family) uses the same account and invitation flow. **Get APK download link** requests a short-lived Supabase Storage link. The private bucket serves `<family-id>/Little-Luggage.apk` only to members of that family. Keep photo builds in this bucket. GitHub Releases may carry public builds with the suitcase artwork.
+The [family download page](https://sarahannkuhn97-hub.github.io/little-luggage/app/#family) uses the same account and invitation flow. **Download Android APK** starts a download from a short-lived Supabase link. The APK at the root of the private bucket is available only to the family of the project’s approved release owner. Keep photo builds in this bucket. GitHub Releases may carry public builds with the suitcase artwork.
 
-The Supabase dashboard needs an [SMS provider with phone confirmation enabled](https://supabase.com/docs/guides/auth/phone-login). Apply the repository’s Supabase migration to the Little Luggage project, then upload the signed APK to the private bucket folder named for the family’s ID.
+Deploy the family-invite Edge Function, apply the Supabase migrations, and allow the family page as an Auth redirect. Set the approved release owner in `ll_private.release_publishers`, and upload the signed build as `Little-Luggage.apk` in the private `little-luggage-builds` bucket. For wider public signups, set up [custom email delivery](https://supabase.com/docs/guides/auth/auth-smtp).
 
 ## Packing sources
 
