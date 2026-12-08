@@ -86,7 +86,7 @@ let data = load();
 let page = /^#(packing|shopping|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1)
   : (location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
 if (linkedTask) page = cloud.user() ? 'tasks' : 'family';
-let mode = data.trips.find(trip => trip.id === data.active)?.returning ? 'back' : 'out';
+let mode = 'out';
 let guide = '1';
 let membership;
 let sharedKey;
@@ -114,7 +114,6 @@ const currentTrip = () => data.trips.find(trip => trip.id === data.active);
 if (currentTrip()?.sample) {
   const realTrip = data.trips.find(trip => !trip.sample);
   data.active = realTrip?.id ?? null;
-  mode = realTrip?.returning ? 'back' : 'out';
 }
 
 function notify(message) {
@@ -204,7 +203,10 @@ function syncShared() {
     sharedTrips.sort((a, b) => b.departure.localeCompare(a.departure));
     if (JSON.stringify(data.trips) !== JSON.stringify(sharedTrips)) {
       data.trips = sharedTrips;
-      data.active = currentTrip()?.id ?? sharedTrips[0]?.id ?? null;
+      if (!currentTrip()) {
+        data.active = sharedTrips[0]?.id ?? null;
+        mode = 'out';
+      }
       localStorage.setItem(key, JSON.stringify(data));
       if (!editor.open && !document.activeElement?.closest('form')) {
         render(document.activeElement?.id);
@@ -233,7 +235,7 @@ function leaveShared() {
   resetTasks();
   membershipNeedsCheck = false;
   inviteLink = '';
-  mode = currentTrip()?.returning ? 'back' : 'out';
+  mode = 'out';
 }
 
 function cachedMembershipKey(user) {
@@ -276,7 +278,7 @@ async function connectFamily() {
   }
   if (!currentTrip()) data.active = data.trips.find(trip => trip.id === previous)?.id ?? data.trips[0]?.id ?? null;
   localStorage.setItem(sharedKey, JSON.stringify(data));
-  mode = currentTrip()?.returning ? 'back' : 'out';
+  mode = 'out';
   if (rows) await Promise.all([syncShared(), syncTasks()]);
 }
 
@@ -1033,7 +1035,7 @@ function selectPage(nextPage) {
 function navigateToTrip(trip, targetPage = 'packing') {
   data.active = trip.id;
   selectPage(targetPage);
-  mode = trip.returning ? 'back' : 'out';
+  mode = 'out';
   refreshReturnItems(trip);
   finish(null, targetPage === 'shopping' ? 'shopping-trip' : undefined);
   window.scrollTo(0, 0);
@@ -1163,7 +1165,9 @@ app.addEventListener('change', event => {
 
 window.addEventListener('storage', event => {
   if (sharedKey || event.key !== localKey || editor.open) return;
+  const previousTrip = data.active;
   data = load();
+  if (data.active !== previousTrip) mode = 'out';
   render();
 });
 
