@@ -35,7 +35,7 @@ self.addEventListener('push', event => {
   const valid = typeof task === 'string' && taskIdPattern.test(task);
   event.waitUntil(self.registration.showNotification('Little Luggage', {
     body: 'You have a new trip task. Tap to open it.',
-    icon: new URL('icons/boy-and-suitcase-192.png', scope).href,
+    icon: new URL('icons/boy-and-suitcase-oat-192.png', scope).href,
     tag: valid ? 'trip-task-' + task : 'trip-task',
     data: { task: valid ? task : null },
   }));
