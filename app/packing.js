@@ -9,6 +9,7 @@ const ICONS = {
   star: '<path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3m0-14-3 3m-8 8-3 3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
+  tasks: '<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M9 5V3h6v2M8 13l3 3 5-6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   edit: '<path d="m14 6 4 4M4 20l4-.7L20 7l-3-3L5 16z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/>',
@@ -79,7 +80,7 @@ function load(key = localKey) {
 }
 
 let data = load();
-let page = /^#(packing|guides|family)$/.test(location.hash) ? location.hash.slice(1)
+let page = /^#(packing|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1)
   : (location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
 let mode = data.trips.find(trip => trip.id === data.active)?.returning ? 'back' : 'out';
 let guide = '1';
@@ -225,6 +226,7 @@ function leaveShared() {
     pending = {};
   }
   membership = null;
+  resetTasks();
   membershipNeedsCheck = false;
   inviteLink = '';
   mode = currentTrip()?.returning ? 'back' : 'out';
@@ -271,7 +273,7 @@ async function connectFamily() {
   if (!currentTrip()) data.active = data.trips.find(trip => trip.id === previous)?.id ?? data.trips[0]?.id ?? null;
   localStorage.setItem(sharedKey, JSON.stringify(data));
   mode = currentTrip()?.returning ? 'back' : 'out';
-  if (rows) await syncShared();
+  if (rows) await Promise.all([syncShared(), syncTasks()]);
 }
 
 function remindersFor(trip) {
@@ -301,14 +303,18 @@ function heroArtwork() {
 }
 
 function render(focus) {
+  const openTasks = taskCount();
   const nav = [
-    ['packing', 'Packing', 'bag'], ['guides', 'Guides', 'book'], ['family', 'Family', 'people'],
-  ].map(([key, label, symbol]) => `<button data-page="${key}" ${page === key ? 'aria-current="page"' : ''}>${icon(symbol)}${label}</button>`).join('');
+    ['packing', 'Packing', 'bag'], ['guides', 'Guides', 'book'], ['tasks', 'Tasks', 'tasks'], ['family', 'Family', 'people'],
+  ].map(([key, label, symbol]) => `<button data-page="${key}" ${page === key ? 'aria-current="page"' : ''}
+    ${key === 'tasks' && openTasks ? `aria-label="Tasks, ${openTasks} open"` : ''}>${icon(symbol)}${label}
+    ${key === 'tasks' ? `<span id="task-badge" class="task-badge" aria-hidden="true" ${openTasks ? '' : 'hidden'}>${openTasks}</span>` : ''}</button>`).join('');
   const trip = currentTrip();
   const firstTrip = page === 'packing' && !trip;
-  const body = page === 'packing' ? packingPage(trip) : page === 'guides' ? guidesPage(trip) : familyPage();
+  const pages = { packing: () => packingPage(trip), guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage };
+  const body = pages[page]();
   app.innerHTML = `<div class="layout">
-    <aside class="sidebar"><div class="brand"><div class="brand-mark">${icon('bag')}</div><div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
+    <aside class="sidebar"><div class="brand">${pwa ? '<img class="brand-mark" src="icons/boy-and-suitcase-192.png" alt="">' : `<div class="brand-mark">${icon('bag')}</div>`}<div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
       <nav class="nav" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
@@ -769,6 +775,7 @@ app.addEventListener('click', event => {
     render();
     app.querySelector(`.nav [data-page="${page}"]`).focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    if (page === 'tasks') syncTasks();
   }
   if (next.mode) {
     if (next.mode === 'back') {
@@ -787,6 +794,7 @@ app.addEventListener('click', event => {
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
   if (next.edit) itemForm(trip, next.edit);
   if (next.action === 'new') tripForm();
+  if (next.action === 'assign-tasks') assignTasksForm(button);
   if (next.action === 'guide-new') tripForm(guide);
   if (next.action === 'dates') datesForm(trip);
   if (next.action === 'add') openQuickAdd(trip, next.category);
@@ -850,6 +858,7 @@ app.addEventListener('click', event => {
 });
 
 app.addEventListener('change', event => {
+  if (event.target.dataset.taskComplete) return completeTripTask(event.target);
   const { item: itemId } = event.target.dataset;
   if (!itemId) return;
   const trip = currentTrip();
@@ -879,8 +888,15 @@ if (cloud.user() || emailCallback) {
   });
 } else accountReady = true;
 window.addEventListener('offline', () => { membershipNeedsCheck = true; });
-window.addEventListener('online', syncShared);
+function syncFamily() {
+  syncShared();
+  syncTasks();
+}
+window.addEventListener('online', syncFamily);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncFamily();
+});
 setInterval(() => {
-  if (!document.hidden) syncShared();
+  if (!document.hidden) syncFamily();
 }, 6000);
 render();

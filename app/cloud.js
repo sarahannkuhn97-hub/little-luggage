@@ -70,6 +70,7 @@ const cloud = (() => {
   const api = async (path, options) => request(path, { ...options, token: await token() });
   const rpc = (name, body) => api('/rest/v1/rpc/' + name, { method: 'POST', body });
   const tripsPath = '/rest/v1/ll_trips';
+  const tasksPath = '/rest/v1/ll_trip_tasks';
   const downloadName = 'Little-Luggage.apk';
   return {
     user: () => session?.user?.id,
@@ -106,6 +107,18 @@ const cloud = (() => {
     invite: email => api('/functions/v1/family-invite', { method: 'POST', body: { email } }),
     join: code => rpc('ll_join', { invite_code: code }),
     trips: family => api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),
+    tasks: family => api(`${tasksPath}?family_id=eq.${family}&order=due_on.asc.nullslast,created_at.asc,id.asc`),
+    taskAssignees: () => rpc('ll_task_assignees', {}),
+    assignTasks: rows => api(tasksPath + '?on_conflict=id', {
+      method: 'POST', body: rows, headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    }),
+    async setTaskComplete(id, completed) {
+      const rows = await api(`${tasksPath}?id=eq.${encodeURIComponent(id)}`, {
+        method: 'PATCH', body: { completed }, headers: { Prefer: 'return=representation' },
+      });
+      if (!rows.length) throw new Error('This task is no longer available.');
+      return rows[0];
+    },
     async write(family, trip, revision) {
       const method = revision === undefined ? 'POST' : 'PATCH';
       const filter = `?id=eq.${encodeURIComponent(trip.id)}&family_id=eq.${family}&revision=eq.${revision}`;

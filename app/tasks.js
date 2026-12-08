@@ -1,0 +1,201 @@
+'use strict';
+
+let tripTasks = [];
+let tasksAccount;
+let tasksRequest;
+let tasksLoaded = false;
+let tasksError = '';
+const completingTasks = new Set();
+
+function taskAccount() {
+  const account = cloud.user();
+  return account && membership ? `${account}/${membership.family_id}` : null;
+}
+
+function resetTasks() {
+  tripTasks = [];
+  tasksAccount = null;
+  tasksRequest = null;
+  tasksLoaded = false;
+  tasksError = '';
+  completingTasks.clear();
+}
+
+function syncTasks() {
+  const account = taskAccount();
+  if (account !== tasksAccount) {
+    resetTasks();
+    tasksAccount = account;
+  }
+  if (!account || tasksRequest || completingTasks.size) return tasksRequest;
+  const request = cloud.tasks(membership.family_id).then(rows => {
+    if (tasksRequest !== request || account !== taskAccount()) return;
+    const previousIds = new Set(tripTasks.map(task => task.id));
+    if (tasksLoaded && rows.some(task => task.assigned_to === cloud.user() && !task.completed && !previousIds.has(task.id))) {
+      notify('You have a new trip task. Open Tasks to see it.');
+    }
+    const changed = !tasksLoaded || tasksError || JSON.stringify(rows) !== JSON.stringify(tripTasks);
+    tripTasks = rows;
+    tasksLoaded = true;
+    tasksError = '';
+    if (changed) refreshTaskView();
+  }).catch(() => {
+    if (tasksRequest !== request || account !== taskAccount() || tasksError) return;
+    tasksError = 'Couldn’t refresh your tasks. We’ll try again when you’re connected.';
+    refreshTaskView();
+  }).finally(() => {
+    if (tasksRequest === request) tasksRequest = null;
+  });
+  tasksRequest = request;
+  return request;
+}
+
+function taskCount() {
+  return tripTasks.filter(task => task.assigned_to === cloud.user() && !task.completed).length;
+}
+
+function refreshTaskView() {
+  const badge = document.querySelector('#task-badge');
+  const count = taskCount();
+  if (badge) {
+    badge.hidden = !count;
+    badge.textContent = count;
+    badge.parentElement.ariaLabel = count ? `Tasks, ${count} open` : 'Tasks';
+  }
+  const list = document.querySelector('#trip-task-list');
+  if (list) {
+    const focus = list.contains(document.activeElement) ? document.activeElement.id : '';
+    list.innerHTML = taskList();
+    if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  }
+}
+
+function taskList() {
+  if (!accountReady) return '<p class="muted">Loading your family…</p>';
+  if (!membership) return '<p>Sign in and join a family to share trip tasks.</p><button class="button" data-page="family">Open Family</button>';
+  const own = tripTasks.filter(task => task.assigned_to === cloud.user());
+  const sent = tripTasks.filter(task => task.created_by === cloud.user());
+  const heading = (label, rows, editable) => `<section class="task-group"><h2>${label}</h2>
+    ${rows.length ? `<ul>${rows.map(task => taskRow(task, editable)).join('')}</ul>` : '<p class="muted">No tasks here yet.</p>'}</section>`;
+  return `${tasksError ? `<p role="status">${tasksError}</p>` : ''}
+    ${tasksLoaded ? heading('Assigned to you', own, true) +
+      (membership.role === 'owner' ? heading('Assigned by you', sent, false) : '') :
+      tasksError ? '' : '<p class="muted">Loading your tasks…</p>'}`;
+}
+
+function taskRow(task, editable) {
+  const trip = data.trips.find(entry => entry.id === task.trip_id);
+  const details = [trip?.name || 'Trip', task.due_on && `Due ${formatDate(task.due_on)}`].filter(Boolean).join(' · ');
+  const title = `<span><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(details)}</small></span>`;
+  return `<li class="task-row">${editable
+    ? `<label class="check"><input id="task-${task.id}" data-task-complete="${task.id}" type="checkbox" ${task.completed ? 'checked' : ''} ${completingTasks.has(task.id) ? 'disabled' : ''}>${title}</label>`
+    : `${title}<span class="task-state ${task.completed ? 'done' : ''}">${task.completed ? 'Done' : 'To do'}</span>`}</li>`;
+}
+
+function tasksPage() {
+  return `<section class="card task-card"><div class="task-header"><h1>Trip tasks</h1>
+    ${membership?.role === 'owner' ? '<button class="button primary" data-action="assign-tasks">Assign tasks</button>' : ''}
+    </div><div id="trip-task-list">${taskList()}</div></section>`;
+}
+
+async function assignTasksForm(button) {
+  const account = taskAccount();
+  if (membership?.role !== 'owner') return;
+  button.disabled = true;
+  try {
+    const partners = await cloud.taskAssignees();
+    if (!button.isConnected || account !== taskAccount() || editor.open) return;
+    if (!partners.length) {
+      notify('Invite your partner from Family first. They can receive tasks once they join.');
+      return;
+    }
+    const trips = data.trips.filter(trip => !trip.sample);
+    if (!trips.length) {
+      notify('Create a trip first, then assign your tasks.');
+      return;
+    }
+    const selected = trips.find(trip => trip.id === data.active) ?? trips[0];
+    const options = entries => entries.map(([value, label]) =>
+      `<option value="${value}" ${value === selected.id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+    let batch;
+    let signature;
+    const form = openForm('Assign trip tasks', `
+      <label>Trip<select name="trip">${options(trips.map(trip => [trip.id, trip.name]))}</select></label>
+      <label>Assign to<select name="partner">${options(partners.map(partner => [partner.user_id, partner.email]))}</select></label>
+      <label>Due date<input type="date" name="due" value="${escapeHtml(selected.departure)}"></label>
+      <label>Tasks <small class="muted">Enter one task per line.</small>
+        <textarea name="titles" rows="4" maxlength="4000" placeholder="Fill up the car&#10;Check the car seat" required></textarea></label>
+      <p class="task-form-message" role="status" hidden></p>`, async (values, form) => {
+      const submit = form.querySelector('[type="submit"]');
+      const fields = Array.from(form.elements);
+      const status = form.querySelector('.task-form-message');
+      const titles = [...new Set(values.get('titles').split(/\r?\n/).map(title => title.trim()).filter(Boolean))];
+      const showError = message => {
+        status.textContent = message;
+        status.hidden = false;
+      };
+      if (!titles.length || titles.length > 25 || titles.some(title => Array.from(title).length > 160)) {
+        showError('Enter 1–25 tasks, up to 160 characters each.');
+        return;
+      }
+      const common = { family_id: membership?.family_id, trip_id: values.get('trip'),
+        assigned_to: values.get('partner'), due_on: values.get('due') || null };
+      const nextSignature = JSON.stringify([common, titles]);
+      if (signature !== nextSignature) {
+        batch = titles.map(title => ({ ...common, id: id(), title }));
+        signature = nextSignature;
+      }
+      fields.forEach(field => { field.disabled = true; });
+      submit.textContent = 'Assigning…';
+      status.hidden = true;
+      try {
+        await syncShared();
+        if (account !== taskAccount()) throw new Error('Sign in again to assign tasks.');
+        if (pending[common.trip_id] && !baseline.has(common.trip_id)) throw new Error('Wait for this trip to sync, then try again.');
+        await cloud.assignTasks(batch);
+        if (account !== taskAccount()) return;
+        if (editor.contains(form) && editor.open) editor.close();
+        notify(titles.length === 1 ? '1 task assigned.' : `${titles.length} tasks assigned.`);
+        await tasksRequest;
+        await syncTasks();
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        fields.forEach(field => { field.disabled = false; });
+        submit.textContent = 'Assign tasks';
+      }
+    }, { label: 'Assign tasks' });
+    form.elements.trip.onchange = () => {
+      form.elements.due.value = trips.find(trip => trip.id === form.elements.trip.value).departure;
+    };
+  } catch (error) {
+    if (account === taskAccount()) notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function completeTripTask(input) {
+  const account = taskAccount();
+  const taskId = input.dataset.taskComplete;
+  const completed = input.checked;
+  const task = tripTasks.find(task => task.id === taskId && task.assigned_to === cloud.user());
+  if (!account || !task || completingTasks.has(taskId)) return;
+  completingTasks.add(taskId);
+  input.disabled = true;
+  try {
+    await tasksRequest;
+    if (account !== taskAccount()) return;
+    const updated = await cloud.setTaskComplete(taskId, completed);
+    if (account === taskAccount()) tripTasks = tripTasks.map(row => row.id === taskId ? updated : row);
+  } catch (error) {
+    if (account === taskAccount()) notify(error.message);
+  } finally {
+    if (account === taskAccount()) {
+      completingTasks.delete(taskId);
+      refreshTaskView();
+      const currentInput = document.getElementById(input.id);
+      if (currentInput && document.activeElement === document.body) currentInput.focus({ preventScroll: true });
+    }
+  }
+}

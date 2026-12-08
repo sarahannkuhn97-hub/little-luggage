@@ -38,7 +38,8 @@ public final class MainActivity extends Activity {
             case "/guides.js":
             case "/cloud.js":
             case "/quick-add.js":
-            case "/packing.js": return "text/javascript";
+            case "/packing.js":
+            case "/tasks.js": return "text/javascript";
             case "/suitcase.webp":
             case "/family-photo.webp": return "image/webp";
             default: return null;

@@ -7,9 +7,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dist', 'site');
 const webFiles = [
   'manifest.webmanifest', 'install.js', 'service-worker.js',
-  'icons/little-luggage-192.png', 'icons/little-luggage-512.png', 'icons/little-luggage-maskable-512.png',
+  'icons/boy-and-suitcase-192.png', 'icons/boy-and-suitcase-512.png', 'icons/boy-and-suitcase-maskable-512.png',
 ];
-const appFiles = ['index.html', 'style.css', 'cloud.js', 'guides.js', 'packing.js', 'quick-add.js', 'suitcase.webp'];
+const appFiles = ['index.html', 'style.css', 'cloud.js', 'guides.js', 'tasks.js', 'packing.js', 'quick-add.js', 'suitcase.webp'];
 const files = new Map(await Promise.all(
   [...appFiles.map(file => ['app', file]), ...webFiles.map(file => ['web', file])]
     .map(async ([folder, file]) => [file, await readFile(join(root, folder, file))]),
@@ -32,7 +32,7 @@ async function emit(path, contents) {
 let html = files.get('index.html').toString('utf8')
   .replace('<script defer src="cloud.js">', '<script defer src="install.js"></script>\n  <script defer src="cloud.js">')
   .replace('</head>', `  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="icons/little-luggage-192.png">
+  <link rel="apple-touch-icon" href="icons/boy-and-suitcase-192.png">
 </head>`)
   .replace('</body>', `  <aside id="app-update" class="app-update" hidden aria-label="App update">
     <span role="status"></span>
