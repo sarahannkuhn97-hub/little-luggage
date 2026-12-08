@@ -98,6 +98,7 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
   display: flex; align-items: center; justify-content: space-between; background: var(--moss); color: var(--white); }
 [data-check-group="parent"] .group-header { background: #644b3e; }
 [data-check-group="todo"] .group-header { background: #795522; }
+[data-check-group="todo"] { margin-block: 12px 20px; }
 [data-check-group="shopping"] .group-header { background: var(--ink); }
 .shopping-count { font-weight: 650; }
 .shopping-add { background: transparent; color: inherit; border-color: #ffffff5c; }
@@ -105,13 +106,14 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 .shopping-add:focus-visible { outline-color: currentColor; }
 .shopping-picker { display: grid; gap: 4px; max-width: 390px; font-weight: 650; }
 .shopping-tag { flex: none; color: var(--ink); background: var(--honey); border-radius: 6px; padding: 2px 5px; font-size: .72rem; }
-.group-header h3 { font-family: Georgia, serif; font-size: 1.5rem; }
+.group-header :is(h2, h3) { font-family: Georgia, serif; font-size: 1.5rem; }
 .group-header .icon-button { color: inherit; }
 .group-header .icon-button:hover { background: #ffffff26; }
 .group-header .icon-button:focus-visible { outline-color: currentColor; }
 .subheading-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 10px 0 2px;
   padding: 3px 4px 3px 11px; border-inline-start: 3px solid var(--moss); border-radius: 8px; background: #f3ebdd; }
-.subheading { flex: 1; min-width: 0; margin: 0; font-size: 1.25rem; font-weight: 750; line-height: 1.2; color: var(--moss); }
+.subheading { flex: 1; min-width: 0; margin: 0; font-family: inherit; font-size: 1.25rem; font-weight: 750;
+  line-height: 1.2; letter-spacing: normal; color: var(--moss); }
 .heading-toggle { display: flex; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 4px 2px; border: 0;
   border-radius: 5px; background: transparent; text-align: left; overflow-wrap: anywhere; }
 .heading-toggle svg { width: 16px; height: 16px; }

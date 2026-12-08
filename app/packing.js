@@ -370,8 +370,8 @@ function packingPage(trip) {
 function checklist(trip) {
   const returning = mode === 'back';
   const list = returning ? (trip.returning ?? []) : trip.items;
-  const groups = returning ? { baby: categories.baby, parent: categories.parent } : categories;
-  const count = list.filter(item => returning ? item.home : item.packed).length;
+  const packingItems = list.filter(item => item.category !== TODO);
+  const count = packingItems.filter(item => returning ? item.home : item.packed).length;
   const row = item => {
     const checked = returning ? item.home : item.packed;
     return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${escapeHtml(item.id)}" data-item="${escapeHtml(item.id)}" ${checked ? 'checked' : ''}>
@@ -380,7 +380,10 @@ function checklist(trip) {
         ${item.needsBuying && !item.bought ? '<span class="shopping-tag">To buy</span>' : ''}`}
       <button class="icon-button" data-edit="${escapeHtml(item.id)}" aria-label="Edit ${escapeHtml(item.name)}">${icon('edit')}</button></li>`;
   };
-  const sections = Object.entries(groups).map(([category, title]) => {
+  const section = (category, title) => {
+    const isTodo = category === TODO;
+    const titleTag = isTodo ? 'h2' : 'h3';
+    const headingTag = isTodo ? 'h3' : 'h4';
     const headings = new Map();
     for (const item of list.filter(entry => entry.category === category)) {
       const label = packingHeading(item);
@@ -389,15 +392,15 @@ function checklist(trip) {
       headings.get(key).entries.push(item);
     }
     return `<section class="check-group" data-check-group="${category}" aria-labelledby="group-${category}">
-      <div class="group-header"><h3 id="group-${category}">${title}</h3>
+      <div class="group-header"><${titleTag} id="group-${category}">${isTodo ? 'To do before packing' : title}</${titleTag}>
       <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
       ${[...headings.values()].map(({ label, entries }, index) => {
         const controls = `heading-items-${category}-${index}`;
         const expanded = !collapsedHeadings.has(headingKey(trip, returning, category, label));
-        return `<div class="subheading-row"><h4 class="subheading">
+        return `<div class="subheading-row"><${headingTag} class="subheading">
           <button type="button" class="heading-toggle" data-action="toggle-heading" data-category="${category}"
             data-heading="${escapeHtml(label)}" aria-expanded="${expanded}" aria-controls="${controls}">
-            ${icon('chevron')}<span>${escapeHtml(label)}</span></button></h4>
+            ${icon('chevron')}<span>${escapeHtml(label)}</span></button></${headingTag}>
           <button type="button" class="icon-button heading-add" data-action="add-under-heading"
             data-category="${category}" data-heading="${escapeHtml(label)}"
             aria-label="Add items under ${escapeHtml(label)} in ${title}">${icon('plus')}</button></div>
@@ -405,21 +408,23 @@ function checklist(trip) {
       }).join('')}
       ${headings.size ? '' : '<p class="empty">No items yet.</p>'}
     </section>`;
-  }).join('');
+  };
   return `<section class="card checklist" aria-label="Packing checklist">
   <div class="mode" aria-label="Packing direction">
     <button id="mode-out" data-mode="out" aria-pressed="${!returning}">Packing to go</button><button id="mode-back" data-mode="back" aria-pressed="${returning}">Return list</button>
   </div>
+  ${returning ? '' : section(TODO, categories.todo)}
   <div class="card-header"><div><h2>${returning ? 'Return checklist' : 'Packing checklist'}</h2>
-    <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <span aria-hidden="true">·</span> <button class="text-button" type="button" data-page="shopping">Shopping list</button>'}</small></div>
+    <small>${count} of ${packingItems.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <span aria-hidden="true">·</span> <button class="text-button" type="button" data-page="shopping">Shopping list</button>'}</small></div>
     <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
-  <progress aria-label="Checklist progress" value="${count}" max="${list.length || 1}"></progress>
+  <progress aria-label="Checklist progress" value="${count}" max="${packingItems.length || 1}"></progress>
   ${!returning && (trip.items.length || trip.shopping?.length) && !trip.sample ? `<div class="checklist-save">
     <button class="button" id="save-checklist" data-action="save-checklist">${trip.savedChecklist ? 'Update saved checklist' : 'Save checklist'}</button>
     ${trip.savedChecklist ? `<small>Saved as “${escapeHtml(trip.savedChecklist.name)}”</small>` : ''}
   </div>` : ''}
   ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
-  ${sections}
+  ${section(BAG, categories.baby)}
+  ${section(PARENT, categories.parent)}
   </section>`;
 }
 
