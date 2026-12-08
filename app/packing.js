@@ -363,10 +363,14 @@ function packingPage(trip) {
     <div class="work">
       <div class="stack">${checklist(trip)}${tripList()}</div>
       <div class="stack">${scheduleCard(trip)}
-        <section class="card tip"><h3 class="heading-icon">${icon('star')} ${hospital ? 'Hospital bag tip' : trip.age === 'other' ? 'Packing for your baby' : `Packing at ${age.label.toLowerCase()}`}</h3>
-        <p>${hospital ? 'Check what your maternity unit provides and aim to have the bag ready ahead of the due date.' : age.tip}</p></section>
+        <details class="card tip"><summary>${icon('star')} <span>${hospital ? 'Hospital bag tip' : 'Packing tip'}</span>${icon('chevron')}</summary>
+        <p>${hospital ? 'Check what your maternity unit provides and aim to have the bag ready ahead of the due date.' : age.tip}</p></details>
       </div>
-    </div>`;
+    </div>
+    ${mode !== 'back' && (trip.items.length || trip.shopping?.length) && !trip.sample ? `<footer class="checklist-save">
+      ${trip.savedChecklist ? `<small>Saved as “${escapeHtml(trip.savedChecklist.name)}”</small>` : ''}
+      <button class="button" id="save-checklist" data-action="save-checklist">${trip.savedChecklist ? 'Update saved checklist' : 'Save checklist'}</button>
+    </footer>` : ''}`;
 }
 
 function checklist(trip) {
@@ -399,8 +403,8 @@ function checklist(trip) {
       if (!headings.has(key)) headings.set(key, { label, entries: [] });
       headings.get(key).entries.push(item);
     }
-    return `<section class="check-group" data-check-group="${category}" aria-labelledby="group-${category}">
-      <div class="group-header"><${titleTag} id="group-${category}">${isTodo ? 'To do before packing' : title}</${titleTag}>
+    return `<section class="check-group ${isTodo ? 'todo-checklist' : ''}" data-check-group="${category}" aria-labelledby="group-${category}">
+      <div class="${isTodo ? 'todo-header' : 'group-header'}"><${titleTag} id="group-${category}">${isTodo ? `${icon('tasks')} To do before packing` : title}</${titleTag}>
       <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
       ${[...headings.values()].map(({ label, entries }, index) => {
         const controls = `heading-items-${category}-${index}`;
@@ -423,13 +427,9 @@ function checklist(trip) {
   </div>
   ${returning ? '' : section(TODO, categories.todo)}
   <div class="card-header"><div><h2>${returning ? 'Return checklist' : 'Packing checklist'}</h2>
-    <small>${count} of ${packingItems.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <span aria-hidden="true">·</span> <button class="text-button" type="button" data-page="shopping">Shopping list</button>'}</small></div>
+    <small class="checklist-meta"><span>${count} of ${packingItems.length} checked</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <button class="text-button" type="button" data-page="shopping">Shopping list</button>'}</small></div>
     <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
   <progress aria-label="Checklist progress" value="${count}" max="${packingItems.length || 1}"></progress>
-  ${!returning && (trip.items.length || trip.shopping?.length) && !trip.sample ? `<div class="checklist-save">
-    <button class="button" id="save-checklist" data-action="save-checklist">${trip.savedChecklist ? 'Update saved checklist' : 'Save checklist'}</button>
-    ${trip.savedChecklist ? `<small>Saved as “${escapeHtml(trip.savedChecklist.name)}”</small>` : ''}
-  </div>` : ''}
   ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
   ${section(BAG, categories.baby)}
   ${section(PARENT, categories.parent)}
@@ -503,11 +503,10 @@ function scheduleCard(trip) {
   const returning = mode === 'back';
   const today = calendarDate();
   const dates = scheduleDates(trip);
-  const steps = [[EARLY, 'Pack spares you can leave in the bag.'], [NIGHT, 'Set aside things you only need again tomorrow.'], [DAY, 'Grab the essentials you’re still using.']];
-  const rows = steps.map(([stage, detail]) => {
+  const rows = [EARLY, NIGHT, DAY].map(stage => {
     const due = dates[stage];
     const open = trip.items.filter(item => item.timing === stage && !item.packed).length;
-    return `<li><span class="dot"></span><div><strong>${timings[stage]}</strong><small>${formatDate(due)}${open ? ` · ${open} to do${due <= today ? ' · Ready now' : ''}` : ''}</small><small>${detail}</small></div></li>`;
+    return `<li><span class="dot"></span><div><strong>${timings[stage]}</strong><small>${formatDate(due)}${open ? ` · ${open} to do${due <= today ? ' · Ready now' : ''}` : ''}</small></div></li>`;
   }).join('');
   return `<section class="card" id="packing-schedule"><div class="card-header"><h3 class="heading-icon">${icon('clock')} ${returning ? 'Heading home' : 'When to pack'}</h3></div>
     ${returning ? `<p class="muted">${trip.returnDate ? `Leaving on ${formatDate(trip.returnDate, { weekday: 'long', day: 'numeric', month: 'short' })}.${shift(trip.returnDate, -1) <= today ? ' Time to check drawers, chargers and the cot area.' : ''}` : 'Pick a return date when you know your plans.'}</p>` : `<ul class="schedule">${rows}</ul>`}
