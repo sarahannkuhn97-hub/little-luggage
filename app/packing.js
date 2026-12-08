@@ -26,7 +26,6 @@ const editor = document.querySelector('#editor');
 const status = document.querySelector('#status');
 const device = window.LittleLuggageDevice;
 const pwa = window.LittleLuggagePwa;
-const isWebsite = Boolean(pwa) || location.origin === new URL(cloud.landing).origin;
 let statusTimer;
 
 function calendarDate(date = new Date()) {
@@ -93,11 +92,10 @@ let baseline = new Map();
 let pending = {};
 let pendingEmail = '';
 const openingLink = new URLSearchParams(location.hash.slice(1));
-const ticketDownload = isWebsite ? cloud.privateApk(openingLink.get('download')) : null;
 let inviteCode = openingLink.get('join') ?? '';
 let activation = openingLink.get('invite') ?? '';
 const emailCallback = openingLink.get('type') === 'signup' && openingLink.has('access_token') && openingLink.has('refresh_token');
-if (emailCallback || activation || ticketDownload) {
+if (emailCallback || activation || openingLink.has('download')) {
   page = 'family';
   history.replaceState(null, '', location.pathname + location.search + '#family');
 }
@@ -105,6 +103,7 @@ let inviteLink = '';
 let accountMessage = '';
 let accountBusy = false;
 let accountReady = false;
+let accountDetailsRequest;
 
 const currentTrip = () => data.trips.find(trip => trip.id === data.active);
 
@@ -319,8 +318,8 @@ function render(focus) {
       <nav class="nav" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main>${!firstTrip || (isWebsite && page !== 'family') ? `<div class="top">
-      ${isWebsite && page !== 'family' && !pwa?.installed() ? `<button class="button" data-page="family">${icon('download')} ${pwa ? 'Install app' : 'Download APK'}</button>` : ''}
+    <main>${!firstTrip || pwa ? `<div class="top">
+      ${pwa && page !== 'family' && !pwa.installed() ? `<button class="button" data-page="family">${icon('download')} Install app</button>` : ''}
       ${firstTrip ? '' : `<button class="button primary" data-action="new">${icon('plus')} New trip</button>`}
     </div>` : ''}${body}</main>
   </div>`;
@@ -335,6 +334,7 @@ function render(focus) {
     else art.addEventListener('error', useSuitcase, { once: true });
   }
   if (firstTrip) bindTripForm(app.querySelector('#first-trip'));
+  if (page === 'family') showAccountEmail();
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   showLinkedTask();
 }
@@ -398,6 +398,10 @@ function checklist(trip) {
     <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a></small></div>
     <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
   <progress aria-label="Checklist progress" value="${count}" max="${list.length || 1}"></progress>
+  ${!returning && trip.items.length && !trip.sample ? `<div class="checklist-save">
+    <button class="button" id="save-checklist" data-action="save-checklist">${trip.savedChecklist ? 'Update saved checklist' : 'Save checklist'}</button>
+    ${trip.savedChecklist ? `<small>Saved as “${escapeHtml(trip.savedChecklist.name)}”</small>` : ''}
+  </div>` : ''}
   ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
   ${sections}
   </section>`;
@@ -441,23 +445,68 @@ function guidesPage(trip) {
     </div>`;
 }
 
-function websiteDownload() {
-  const link = (url, text, primary = false) => `<a class="button ${primary ? 'primary' : ''}" href="${escapeHtml(url)}" referrerpolicy="no-referrer">${icon('download')} ${text}</a>`;
-  const offerInstall = pwa && !pwa.installed() && !ticketDownload;
-  let options = link(cloud.publicApk, 'Download Android APK', !offerInstall);
-  let description = 'The APK saves to your browser’s Downloads folder. Open it on your Android phone to install.';
-  if (ticketDownload) {
-    options = link(ticketDownload, 'Download family photo APK', true) + link(cloud.publicApk, 'Standard APK');
-    description = 'Your private link downloads the build with the family photo icon.';
-  } else if (membership) {
-    options = `<button class="button ${offerInstall ? '' : 'primary'}" data-action="download">${icon('download')} Download family photo APK</button>`
-      + link(cloud.publicApk, 'Standard APK');
-    description = 'Choose the family photo build or the standard suitcase icon.';
-  }
-  return `<section class="card download-card"><h2>${offerInstall ? 'Install Little Luggage' : 'Download Little Luggage'}</h2>
-    <p class="muted">${offerInstall ? 'Add Little Luggage to your phone’s home screen. When an update is ready, tap Reload app.' : description}</p>
-    <div class="account-actions list-foot">${offerInstall ? `<button class="button primary" data-pwa-install>${icon('download')} Install app</button>` : ''}${options}</div>
+function installCard() {
+  if (!pwa || pwa.installed()) return '';
+  return `<section class="card download-card"><h2>Install Little Luggage</h2>
+    <p class="muted">Install on your phone or computer. When an update is ready, choose Reload app.</p>
+    <button type="button" class="button primary list-foot" data-pwa-install>${icon('download')} Install app</button>
     <p class="muted list-foot" data-install-help role="status" hidden></p></section>`;
+}
+
+function accountCard() {
+  if (!cloud.user() || activation) return '';
+  return `<section class="card"><h2>My account</h2>
+    <p class="list-foot"><strong>Email address</strong><br><span data-account-email>${escapeHtml(cloud.email() || 'Checking your email…')}</span></p>
+    <div class="account-actions list-foot">
+      <button type="button" class="button" data-action="change-password">Change password</button>
+      <button type="button" class="button" data-action="logout">Sign out</button>
+    </div></section>`;
+}
+
+function showAccountEmail() {
+  if (cloud.email() || !app.querySelector('[data-account-email]') || accountDetailsRequest) return;
+  const account = cloud.user();
+  const update = value => {
+    const field = app.querySelector('[data-account-email]');
+    if (field && account === cloud.user()) field.textContent = value;
+  };
+  accountDetailsRequest = cloud.accountEmail()
+    .then(email => update(email || 'Email address unavailable'))
+    .catch(() => update('Couldn’t load your email. Try again when connected.'))
+    .finally(() => { accountDetailsRequest = null; });
+}
+
+function passwordForm() {
+  if (!cloud.user()) return;
+  const form = openForm('Change password', `
+    <label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+    <label>New password<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+    <p class="task-form-message" role="status" hidden></p>`, async (values, form) => {
+    const current = values.get('currentPassword');
+    const password = values.get('newPassword');
+    const message = form.querySelector('[role=status]');
+    const showError = text => { message.textContent = text; message.hidden = false; };
+    if (password !== values.get('confirmPassword')) return showError('The new passwords must match.');
+    if (current === password) return showError('Choose a new password that is different from your current one.');
+    const fields = Array.from(form.elements);
+    const submit = form.querySelector('[type=submit]');
+    fields.forEach(field => { field.disabled = true; });
+    message.hidden = true;
+    submit.textContent = 'Saving…';
+    try {
+      await cloud.changePassword(current, password);
+      form.reset();
+      if (editor.open && editor.contains(form)) editor.close();
+      notify('Password changed.');
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      fields.forEach(field => { field.disabled = false; });
+      submit.textContent = 'Save password';
+    }
+  }, { label: 'Save password' });
+  form.addEventListener('input', () => { form.querySelector('[role=status]').hidden = true; });
 }
 
 function familyPage() {
@@ -496,14 +545,12 @@ function familyPage() {
       ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your partner. It’s valid for one hour.</p>
         <button class="button primary list-foot" data-action="share-invite">Share invite</button>
         <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
-      ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}
-      ${isWebsite ? '' : '<div class="list-foot"><button class="button primary" data-action="download">Download Android APK</button></div>'}`;
+      ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}`;
   }
-  return `<h1 class="page-title">Family packing</h1><div class="stack subpage">${isWebsite ? websiteDownload() : ''}<section class="card">
+  return `<h1 class="page-title">Family packing</h1><div class="stack subpage">${accountCard()}<section class="card">
     ${body}
     ${accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
-    ${cloud.user() ? '<button class="button list-foot" data-action="logout">Sign out</button>' : ''}
-  </section></div>`;
+  </section>${installCard()}</div>`;
 }
 
 function normalizeInvite(value) {
@@ -600,14 +647,54 @@ function selectOptions(entries, selected) {
   return Object.entries(entries).map(([key, title]) => `<option value="${key}" ${selected === key ? 'selected' : ''}>${title}</option>`).join('');
 }
 
+function savedChecklists() {
+  return data.trips.filter(trip => !trip.sample && trip.savedChecklist?.items?.length);
+}
+
+function saveChecklistForm(trip) {
+  const form = openForm('Save a reusable checklist', `
+    <p class="muted">Use these items again when you create a new trip. Checkboxes start fresh each time.</p>
+    <label>Checklist name<input name="checklistName" maxlength="70" placeholder="e.g. Going away"
+      value="${escapeHtml(trip.savedChecklist?.name ?? trip.name)}" required></label>`, (values, form) => {
+    const field = form.elements.checklistName;
+    const name = values.get('checklistName').trim();
+    if (!name) {
+      field.setCustomValidity('Enter a checklist name.');
+      field.reportValidity();
+      return;
+    }
+    const items = trip.items.map(item => ({
+      name: item.name, category: item.category, heading: packingHeading(item),
+      quantity: item.quantity, timing: item.timing, note: item.note, returnable: item.returnable,
+    }));
+    const savedChecklist = { name, items };
+    // Match the shared trip limit, including the spaces in Postgres's JSONB text output.
+    const sharedContent = JSON.stringify({ ...trip, savedChecklist }).replace(/"(?:[^"\\]|\\.)*"|[,:]/g,
+      token => token.length === 1 ? token + ' ' : token);
+    if (sharedKey && new TextEncoder().encode(sharedContent).length > 256000) {
+      field.setCustomValidity('This checklist is too large to save as a reusable copy.');
+      field.reportValidity();
+      return;
+    }
+    trip.savedChecklist = savedChecklist;
+    finish('Checklist saved. Pick it when you create a new trip.', 'save-checklist');
+  }, { label: 'Save checklist' });
+  form.elements.checklistName.oninput = () => form.elements.checklistName.setCustomValidity('');
+}
+
 function tripFields(template) {
   const hospital = template === 'hospital';
+  const saved = template ? [] : savedChecklists();
   const dates = `<div class="columns"><label><span data-departure-label>${hospital ? 'Due date' : 'Departure date'}</span><input type="date" name="departure" required></label>
     <label><span>Return date <small>(optional)</small></span><input type="date" name="returnDate"></label></div>`;
-  return `<label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
+  return `${saved.length ? `<label>Use a saved checklist<select name="savedChecklist">
+    <option value="">Start with a new checklist</option>
+    ${saved.map(trip => `<option value="${escapeHtml(trip.id)}">${escapeHtml(trip.savedChecklist.name)} · ${trip.savedChecklist.items.length} items</option>`).join('')}
+    </select></label>` : ''}
+  <label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
   <label>Trip type<select name="type">${selectOptions({ travel: 'Travel', hospital: 'Hospital bag' }, hospital ? 'hospital' : 'travel')}</select></label>${dates}
   <label data-age>Baby’s age on the trip<select name="age">${selectOptions(Object.fromEntries(Object.entries(AGES).map(([key, age]) => [key, age.label])), AGES[template] ? template : '1')}</select></label>
-  <label class="check"><input name="starter" type="checkbox" checked> Add packing suggestions</label>`;
+  <label class="check" data-starter><input name="starter" type="checkbox" checked> Add packing suggestions</label>`;
 }
 
 function createTrip(values, form) {
@@ -617,8 +704,15 @@ function createTrip(values, form) {
     form.elements.name.reportValidity();
     return;
   }
-  const suggestions = type === 'hospital' ? HOSPITAL : [...TRAVEL, ...AGES[age].items];
-  const trip = { id: id(), name: name.trim(), type, age, departure, returnDate, items: starter ? suggestions.map(itemFromGuide) : [], returning: null };
+  const source = data.trips.find(trip => trip.id === values.get('savedChecklist'));
+  if (values.get('savedChecklist') && !source?.savedChecklist) {
+    notify('This checklist is unavailable. Choose another checklist.');
+    return;
+  }
+  const suggestions = type === 'hospital' ? HOSPITAL : [...TRAVEL, ...(AGES[age] ?? AGES.other).items];
+  const items = source ? source.savedChecklist.items.map(item => ({ ...item, id: id(), packed: false }))
+    : starter ? suggestions.map(itemFromGuide) : [];
+  const trip = { id: id(), name: name.trim(), type, age, departure, returnDate, items, returning: null };
   data.trips.unshift(trip);
   navigateToTrip(trip);
   notify('Trip created.');
@@ -636,6 +730,17 @@ function bindTripForm(form) {
     form.querySelector('[data-departure-label]').textContent = hospital ? 'Due date' : 'Departure date';
   };
   form.elements.type.onchange = update;
+  const saved = form.elements.savedChecklist;
+  if (saved) saved.onchange = () => {
+    const source = data.trips.find(trip => trip.id === saved.value);
+    form.querySelector('[data-starter]').hidden = Boolean(saved.value);
+    form.elements.starter.disabled = Boolean(saved.value);
+    if (source) {
+      form.elements.type.value = source.type;
+      form.elements.age.value = AGES[source.age] ? source.age : 'other';
+    }
+    update();
+  };
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
   update();
   dateLimits(form);
@@ -833,6 +938,8 @@ app.addEventListener('click', event => {
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
   if (next.edit) itemForm(trip, next.edit);
   if (next.action === 'new') tripForm();
+  if (next.action === 'save-checklist') saveChecklistForm(trip);
+  if (next.action === 'change-password') passwordForm();
   if (next.action === 'assign-tasks') assignTasksForm(button);
   if (next.action === 'task-notifications') window.LittleLuggagePush?.toggle(button);
   if (next.action === 'guide-new') tripForm(guide);
@@ -871,17 +978,6 @@ app.addEventListener('click', event => {
       accountMessage = 'Invite link copied.';
     }, button);
   }
-  if (next.action === 'download') accountAction(async () => {
-    try {
-      const url = await cloud.download();
-      if (device) device.downloadApk(url);
-      else window.location.assign(url);
-    }
-    catch (error) {
-      if (error.status === 404 || error.status === 400) throw new Error('The APK hasn’t been added to this family yet.');
-      throw error;
-    }
-  }, button);
   if (next.action === 'import-trips') {
     for (const local of load().trips) {
       if (local.sample || data.trips.some(trip => trip.id === local.id)) continue;

@@ -4,7 +4,6 @@ const cloud = (() => {
   const origin = 'https://nwzjnghywwotikmbtcma.supabase.co';
   const key = 'sb_publishable_MZkDfIiAj9mepp5z3fMiJQ_LoLmI_9w';
   const landing = 'https://sarahannkuhn97-hub.github.io/little-luggage/app/';
-  const publicApk = 'https://github.com/sarahannkuhn97-hub/little-luggage/releases/download/v0.7.0/Little-Luggage.apk';
   const sessionKey = 'little-luggage-auth';
   let session;
   let refreshing;
@@ -46,7 +45,7 @@ const cloud = (() => {
   function acceptSession(result) {
     if (result?.access_token && result.refresh_token && result.user?.id) {
       storeSession({ access_token: result.access_token, refresh_token: result.refresh_token,
-        user: { id: result.user.id }, expires_at: Math.floor(Date.now() / 1000) + result.expires_in });
+        user: { id: result.user.id, email: result.user.email }, expires_at: Math.floor(Date.now() / 1000) + result.expires_in });
     }
     return !!session;
   }
@@ -54,13 +53,15 @@ const cloud = (() => {
   function token() {
     if (!session) throw new Error('Sign in to access shared trips.');
     if (session.expires_at > Date.now() / 1000 + 45) return session.access_token;
+    const previous = session;
     refreshing ??= request('/auth/v1/token?grant_type=refresh_token', {
       method: 'POST', body: { refresh_token: session.refresh_token },
     }).then(result => {
-      acceptSession(result);
+      if (session === previous) acceptSession(result);
+      if (!session) throw new Error('Sign in to access shared trips.');
       return session.access_token;
     }).catch(error => {
-      if (error.status === 400 || error.status === 401) storeSession(null);
+      if (session === previous && (error.status === 400 || error.status === 401)) storeSession(null);
       throw error;
     }).finally(() => { refreshing = null; });
     return refreshing;
@@ -71,14 +72,45 @@ const cloud = (() => {
   const rpc = (name, body) => api('/rest/v1/rpc/' + name, { method: 'POST', body });
   const tripsPath = '/rest/v1/ll_trips';
   const tasksPath = '/rest/v1/ll_trip_tasks';
-  const downloadName = 'Little-Luggage.apk';
+
+  async function readAccountEmail() {
+    const account = session?.user?.id;
+    const user = await api('/auth/v1/user');
+    if (!account || user?.id !== account || session?.user?.id !== account) throw new Error('Sign in again to view your account.');
+    if (user.email) storeSession({ ...session, user: { id: account, email: user.email } });
+    return user.email;
+  }
+
   return {
     user: () => session?.user?.id,
+    email: () => session?.user?.email,
     landing,
-    publicApk,
-    privateApk(ticket) {
-      if (!/^[a-f0-9]{64}$/.test(ticket ?? '')) return null;
-      return origin + '/functions/v1/download-app?ticket=' + ticket;
+    accountEmail: readAccountEmail,
+    async changePassword(current, password) {
+      const account = session?.user?.id;
+      const email = session?.user?.email ?? await readAccountEmail();
+      if (!email || account !== session?.user?.id) throw new Error('Sign in again to change your password.');
+      let verified;
+      try {
+        verified = await auth('token?grant_type=password', { email, password: current });
+      } catch (error) {
+        if (error.code === 'invalid_credentials') throw new Error('Your current password is incorrect.');
+        throw error;
+      }
+      try {
+        if (verified?.user?.id !== account || !verified.access_token || !verified.refresh_token || session?.user?.id !== account) {
+          throw new Error('Sign in again to change your password.');
+        }
+        const user = await request('/auth/v1/user', {
+          method: 'PUT', token: verified.access_token, body: { password, current_password: current },
+        });
+        if (session?.user?.id === account) acceptSession({ ...verified, user });
+      } catch (error) {
+        if (verified?.access_token) {
+          await request('/auth/v1/logout?scope=local', { method: 'POST', token: verified.access_token }).catch(() => {});
+        }
+        throw error;
+      }
     },
     async signup(email, password) {
       const result = await auth('signup?redirect_to=' + encodeURIComponent(landing), { email, password });
@@ -137,18 +169,6 @@ const cloud = (() => {
         method, body, headers: { Prefer: 'return=representation' },
       });
       return rows[0] ?? null;
-    },
-    async download() {
-      const path = 'little-luggage-builds/' + downloadName;
-      const { signedURL } = await api('/storage/v1/object/sign/' + path, {
-        method: 'POST', body: { expiresIn: 120 },
-      });
-      const link = new URL('/storage/v1' + signedURL, origin);
-      if (link.origin !== origin || link.pathname !== '/storage/v1/object/sign/' + path) {
-        throw new Error('Could not verify the APK download link.');
-      }
-      link.searchParams.set('download', downloadName);
-      return link.href;
     },
   };
 })();

@@ -1,7 +1,8 @@
 'use strict';
 
 const installedDisplay = window.matchMedia('(display-mode: standalone)');
-window.LittleLuggagePwa = { installed: () => installedDisplay.matches || navigator.standalone === true };
+let installedThisLaunch = false;
+window.LittleLuggagePwa = { installed: () => installedThisLaunch || installedDisplay.matches || navigator.standalone === true };
 
 let installPrompt;
 window.addEventListener('beforeinstallprompt', event => {
@@ -11,6 +12,9 @@ window.addEventListener('beforeinstallprompt', event => {
 
 window.addEventListener('appinstalled', () => {
   installPrompt = null;
+  installedThisLaunch = true;
+  const button = document.querySelector('[data-pwa-install]');
+  if (button) button.hidden = true;
   const help = document.querySelector('[data-install-help]');
   if (help) {
     help.hidden = false;
@@ -36,9 +40,11 @@ document.addEventListener('click', async event => {
       // Browsers may withhold the prompt. Show the manual path instead.
     }
   }
-  help.textContent = /iPhone|iPad|iPod/.test(navigator.userAgent)
-    ? 'In Safari, tap Share, then Add to Home Screen.'
-    : 'Open this page in Chrome on your phone, then tap ⋮ and choose Install app or Add to Home screen.';
+  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  help.textContent = appleMobile ? 'In Safari, tap Share, then Add to Home Screen.'
+    : /Android/.test(navigator.userAgent) ? 'In Chrome, tap ⋮, then Install or Add to Home screen.'
+    : 'In Chrome, open ⋮, then Cast, save and share → Install page as app.';
 });
 
 if ('serviceWorker' in navigator) {
