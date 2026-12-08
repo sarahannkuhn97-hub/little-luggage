@@ -108,6 +108,9 @@ progress::-moz-progress-bar { background: #149d9c; }
 .subpage { margin-top: 24px; max-width: 750px; }
 .download-card { background: var(--tint); }
 .download-card p { margin-top: 5px; }
+.app-update { position: fixed; z-index: 3; inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto; display: flex; align-items: center; gap: 12px; padding: 9px 12px; max-width: min(470px, calc(100% - 32px)); background: var(--white); border: 1px solid var(--teal); border-radius: 13px; box-shadow: 0 8px 24px #143d3e24; }
+.app-update .button { flex-shrink: 0; }
+body:has(#app-update:not([hidden])) .toast { bottom: 100px; }
 .guide-picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .guide-picker .active { background: var(--tint); border-color: var(--line); color: var(--teal); }
 .trip-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding: 13px 0; }

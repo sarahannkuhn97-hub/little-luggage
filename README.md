@@ -1,6 +1,15 @@
 # Little Luggage
 
-An Android-first baby and family packing planner. Open [the browser preview](app/index.html) locally or install **Little-Luggage.apk** on an Android 8.0+ phone. The APK is available in the [GitHub releases](https://github.com/sarahannkuhn97-hub/little-luggage/releases) and in the local build output. The app starts with an example trip.
+A baby and family packing planner. Open the [Little Luggage website](https://sarahannkuhn97-hub.github.io/little-luggage/app/#family) on your phone to install it as a home-screen app. The [Android APK](https://github.com/sarahannkuhn97-hub/little-luggage/releases) is also available for native reminders and Android Notes sharing.
+
+## Install once and receive updates
+
+- On Android, open Little Luggage in Chrome and choose **Install app**. On iPhone, open it in Safari and choose **Share → Add to Home Screen**.
+- GitHub Pages publishes the web app when changes land on `main`. An installed app downloads a complete new release in the background and shows **Reload app**. Open drafts can be finished first.
+- After a successful online launch, the installed web app reopens offline. Its versioned cache contains only public app files. Family checklists and pending edits are saved separately under their signed-in account and family. Access is rechecked before offline edits are sent.
+- Use the same email to see trips already synced to your family. For older APK trips saved only on that device, sign into Family inside the APK and choose **Copy trips from this device** before switching. APK-only photos, native Android reminders and share-in use the APK as before.
+
+Run `node scripts/build-site.mjs` to build the public website into `dist/site`. The Pages workflow builds and publishes this directory. It includes the install manifest, public suitcase icons, service worker and the content fingerprint reported by `app/version.json`.
 
 ## Packing flow
 

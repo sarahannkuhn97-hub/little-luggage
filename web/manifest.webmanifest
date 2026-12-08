@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Little Luggage",
+  "short_name": "Little Luggage",
+  "description": "Baby and family packing lists",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eff8f7",
+  "theme_color": "#006c70",
+  "icons": [
+    { "src": "icons/little-luggage-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/little-luggage-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/little-luggage-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

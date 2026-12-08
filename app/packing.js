@@ -24,7 +24,8 @@ const app = document.querySelector('#app');
 const editor = document.querySelector('#editor');
 const status = document.querySelector('#status');
 const device = window.LittleLuggageDevice;
-const isWebsite = location.origin === new URL(cloud.landing).origin;
+const pwa = window.LittleLuggagePwa;
+const isWebsite = Boolean(pwa) || location.origin === new URL(cloud.landing).origin;
 let statusTimer;
 
 function calendarDate(date = new Date()) {
@@ -78,12 +79,14 @@ function load(key = localKey) {
 }
 
 let data = load();
-let page = (location.hash === '#family' || location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
+let page = /^#(packing|guides|family)$/.test(location.hash) ? location.hash.slice(1)
+  : (location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
 let mode = data.trips.find(trip => trip.id === data.active)?.returning ? 'back' : 'out';
 let guide = '1';
 let membership;
 let sharedKey;
 let syncWork;
+let membershipNeedsCheck = false;
 let baseline = new Map();
 let pending = {};
 let pendingEmail = '';
@@ -162,6 +165,19 @@ function syncShared() {
   const family = membership.family_id;
   const current = () => key === sharedKey;
   syncWork = (async () => {
+    if (membershipNeedsCheck) {
+      const access = await cloud.membership();
+      if (!current()) return;
+      if (access?.family_id !== family) {
+        localStorage.removeItem(cachedMembershipKey(cloud.user()));
+        leaveShared();
+        render();
+        notify('Shared access has changed. Open Family to check your account.');
+        return;
+      }
+      membership = access;
+      membershipNeedsCheck = false;
+    }
     for (const [id, entry] of Object.entries(pending)) {
       if (!current()) return;
       const saved = await writeTrip(family, entry);
@@ -191,7 +207,8 @@ function syncShared() {
     }
   })().catch(error => {
     if (!current()) return;
-    if (!cloud.user()) {
+    membershipNeedsCheck = true;
+    if (!cloud.user() || error.status === 401 || error.status === 403) {
       leaveShared();
       render();
     }
@@ -208,25 +225,53 @@ function leaveShared() {
     pending = {};
   }
   membership = null;
+  membershipNeedsCheck = false;
   inviteLink = '';
   mode = currentTrip()?.returning ? 'back' : 'out';
 }
 
+function cachedMembershipKey(user) {
+  return `${localKey}-${user}-membership`;
+}
+
 async function connectFamily() {
-  const nextMembership = await cloud.membership();
-  if (!nextMembership) return;
+  const user = cloud.user();
+  const membershipKey = cachedMembershipKey(user);
+  let nextMembership;
+  let rows;
+  try {
+    nextMembership = await cloud.membership();
+    if (!nextMembership) {
+      localStorage.removeItem(membershipKey);
+      return;
+    }
+    rows = await cloud.trips(nextMembership.family_id);
+  } catch (error) {
+    if (!cloud.user() || error.status) throw error;
+    const cached = JSON.parse(localStorage.getItem(membershipKey));
+    if (!cached?.family_id || (nextMembership && cached.family_id !== nextMembership.family_id)) throw error;
+    nextMembership = cached;
+  }
+  if (user !== cloud.user()) return;
   const previous = currentTrip()?.id;
-  const rows = await cloud.trips(nextMembership.family_id);
   membership = nextMembership;
-  sharedKey = `${localKey}-${cloud.user()}-${membership.family_id}`;
+  membershipNeedsCheck = !rows;
+  sharedKey = `${localKey}-${user}-${membership.family_id}`;
   data = load(sharedKey);
-  baseline = new Map(rows.map(row => [row.id, row]));
   try { pending = JSON.parse(localStorage.getItem(sharedKey + '-pending')) ?? {}; } catch { pending = {}; }
-  data.trips = Object.values(pending).map(entry => entry.local);
-  data.trips.push(...rows.filter(row => !pending[row.id]).map(row => row.content));
+  if (rows) {
+    baseline = new Map(rows.map(row => [row.id, row]));
+    data.trips = Object.values(pending).map(entry => entry.local);
+    data.trips.push(...rows.filter(row => !pending[row.id]).map(row => row.content));
+    localStorage.setItem(membershipKey, JSON.stringify(nextMembership));
+  } else {
+    baseline = new Map(data.trips.map(trip => [trip.id, { content: pending[trip.id]?.base ?? trip }]));
+    accountMessage = 'Showing your saved trips. Changes will sync when you reconnect.';
+  }
   if (!currentTrip()) data.active = data.trips.find(trip => trip.id === previous)?.id ?? data.trips[0]?.id ?? null;
+  localStorage.setItem(sharedKey, JSON.stringify(data));
   mode = currentTrip()?.returning ? 'back' : 'out';
-  await syncShared();
+  if (rows) await syncShared();
 }
 
 function remindersFor(trip) {
@@ -268,7 +313,7 @@ function render(focus) {
       <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
     <main>${!firstTrip || (isWebsite && page !== 'family') ? `<div class="top">
-      ${isWebsite && page !== 'family' ? `<button class="button" data-page="family">${icon('download')} Download APK</button>` : ''}
+      ${isWebsite && page !== 'family' && !pwa?.installed() ? `<button class="button" data-page="family">${icon('download')} ${pwa ? 'Install app' : 'Download APK'}</button>` : ''}
       ${firstTrip ? '' : `<button class="button primary" data-action="new">${icon('plus')} New trip</button>`}
     </div>` : ''}${body}</main>
   </div>`;
@@ -390,18 +435,21 @@ function guidesPage(trip) {
 
 function websiteDownload() {
   const link = (url, text, primary = false) => `<a class="button ${primary ? 'primary' : ''}" href="${escapeHtml(url)}" referrerpolicy="no-referrer">${icon('download')} ${text}</a>`;
-  let options = link(cloud.publicApk, 'Download Android APK', true);
+  const offerInstall = pwa && !pwa.installed() && !ticketDownload;
+  let options = link(cloud.publicApk, 'Download Android APK', !offerInstall);
   let description = 'The APK saves to your browser’s Downloads folder. Open it on your Android phone to install.';
   if (ticketDownload) {
     options = link(ticketDownload, 'Download family photo APK', true) + link(cloud.publicApk, 'Standard APK');
     description = 'Your private link downloads the build with the family photo icon.';
   } else if (membership) {
-    options = `<button class="button primary" data-action="download">${icon('download')} Download family photo APK</button>`
+    options = `<button class="button ${offerInstall ? '' : 'primary'}" data-action="download">${icon('download')} Download family photo APK</button>`
       + link(cloud.publicApk, 'Standard APK');
     description = 'Choose the family photo build or the standard suitcase icon.';
   }
-  return `<section class="card download-card"><h2>Download Little Luggage</h2><p class="muted">${description}</p>
-    <div class="account-actions list-foot">${options}</div></section>`;
+  return `<section class="card download-card"><h2>${offerInstall ? 'Install Little Luggage' : 'Download Little Luggage'}</h2>
+    <p class="muted">${offerInstall ? 'Add Little Luggage to your phone’s home screen. When an update is ready, tap Reload app.' : description}</p>
+    <div class="account-actions list-foot">${offerInstall ? `<button class="button primary" data-pwa-install>${icon('download')} Install app</button>` : ''}${options}</div>
+    <p class="muted list-foot" data-install-help role="status" hidden></p></section>`;
 }
 
 function familyPage() {
@@ -697,9 +745,14 @@ function finish(message, focus) {
   if (message) notify(message);
 }
 
+function selectPage(nextPage) {
+  page = nextPage;
+  if (pwa && !inviteCode && !activation) history.replaceState(null, '', '#' + page);
+}
+
 function navigateToTrip(trip) {
   data.active = trip.id;
-  page = 'packing';
+  selectPage('packing');
   mode = trip.returning ? 'back' : 'out';
   refreshReturnItems(trip);
   finish();
@@ -712,7 +765,7 @@ app.addEventListener('click', event => {
   const trip = currentTrip();
   const next = button.dataset;
   if (next.page) {
-    page = next.page;
+    selectPage(next.page);
     render();
     app.querySelector(`.nav [data-page="${page}"]`).focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -825,6 +878,7 @@ if (cloud.user() || emailCallback) {
     render();
   });
 } else accountReady = true;
+window.addEventListener('offline', () => { membershipNeedsCheck = true; });
 window.addEventListener('online', syncShared);
 setInterval(() => {
   if (!document.hidden) syncShared();
