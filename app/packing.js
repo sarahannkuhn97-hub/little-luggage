@@ -374,7 +374,8 @@ function checklist(trip) {
     const checked = returning ? item.home : item.packed;
     return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${escapeHtml(item.id)}" data-item="${escapeHtml(item.id)}" ${checked ? 'checked' : ''}>
       <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</span></label>
-      ${returning ? '' : `<span class="timing">${timings[item.timing]}</span>`}
+      ${returning ? '' : `<span class="timing">${timings[item.timing]}</span>
+        ${item.needsBuying && !item.bought ? '<span class="shopping-tag">To buy</span>' : ''}`}
       <button class="icon-button" data-edit="${escapeHtml(item.id)}" aria-label="Edit ${escapeHtml(item.name)}">${icon('edit')}</button></li>`;
   };
   const sections = Object.entries(groups).map(([category, title]) => {
@@ -408,16 +409,65 @@ function checklist(trip) {
     <button id="mode-out" data-mode="out" aria-pressed="${!returning}">Packing to go</button><button id="mode-back" data-mode="back" aria-pressed="${returning}">Return list</button>
   </div>
   <div class="card-header"><div><h2>${returning ? 'Return checklist' : 'Packing checklist'}</h2>
-    <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a></small></div>
+    <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <span aria-hidden="true">·</span> <a href="#shopping-list">Shopping list</a>'}</small></div>
     <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
   <progress aria-label="Checklist progress" value="${count}" max="${list.length || 1}"></progress>
-  ${!returning && trip.items.length && !trip.sample ? `<div class="checklist-save">
+  ${!returning && (trip.items.length || trip.shopping?.length) && !trip.sample ? `<div class="checklist-save">
     <button class="button" id="save-checklist" data-action="save-checklist">${trip.savedChecklist ? 'Update saved checklist' : 'Save checklist'}</button>
     ${trip.savedChecklist ? `<small>Saved as “${escapeHtml(trip.savedChecklist.name)}”</small>` : ''}
   </div>` : ''}
   ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
   ${sections}
+  ${returning ? '' : shoppingList(trip)}
   </section>`;
+}
+
+function shoppingList(trip) {
+  const entries = [
+    ...trip.items.filter(item => item.needsBuying).map(item => [item, false]),
+    ...(trip.shopping ?? []).map(item => [item, true]),
+  ];
+  const bought = entries.filter(([item]) => item.bought).length;
+  return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-labelledby="shopping-title">
+    <div class="group-header"><h3 id="shopping-title">Shopping list</h3>
+      <button class="icon-button" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')}</button></div>
+    ${entries.length ? `<p class="shopping-count muted">${bought} of ${entries.length} bought</p><ul class="items">
+      ${entries.map(([item, standalone]) => {
+        const itemId = escapeHtml(item.id);
+        const name = escapeHtml(item.name);
+        return `<li class="item ${item.bought ? 'checked' : ''}"><label>
+          <input type="checkbox" id="shop-${itemId}" data-buy-item="${itemId}" ${item.bought ? 'checked' : ''} aria-label="Bought: ${name}">
+          <span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${name}</span></label>
+          <button type="button" class="icon-button" ${standalone ? 'data-edit-shopping' : 'data-edit'}="${itemId}" aria-label="Edit shopping item ${name}">${icon('edit')}</button></li>`;
+      }).join('')}</ul>` : '<p class="empty">Tick “Need to buy” on a packing item, or tap + to add something here.</p>'}
+    </section>`;
+}
+
+function shoppingItemForm(trip, itemId) {
+  const item = trip.shopping?.find(entry => entry.id === itemId);
+  const latestTrip = () => data.trips.find(entry => entry.id === trip.id);
+  const form = openForm(item ? 'Edit shopping item' : 'Add shopping item', `
+    <label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
+    <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${item?.quantity ?? 1}" required></label>`, (values, form) => {
+    const name = values.get('name').trim();
+    const latest = latestTrip();
+    const existing = latest?.shopping?.find(entry => entry.id === itemId);
+    if (!name || !latest || (itemId && !existing)) {
+      form.elements.name.setCustomValidity(!name ? 'Enter an item name.' : 'This shopping item is no longer available.');
+      form.elements.name.reportValidity();
+      return;
+    }
+    const entry = existing ?? { id: id(), bought: false };
+    Object.assign(entry, { name, quantity: Number(values.get('quantity')) });
+    if (!existing) (latest.shopping ??= []).push(entry);
+    finish(null, 'shop-' + entry.id);
+    document.getElementById('shop-' + entry.id)?.scrollIntoView({ block: 'nearest' });
+  }, { label: item ? 'Save item' : 'Add to shopping list', remove: item && (() => {
+    const latest = latestTrip();
+    if (latest) latest.shopping = (latest.shopping ?? []).filter(entry => entry.id !== itemId);
+    finish('Shopping item removed.');
+  }) });
+  form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
 }
 
 function scheduleCard(trip) {
@@ -661,7 +711,7 @@ function selectOptions(entries, selected) {
 }
 
 function savedChecklists() {
-  return data.trips.filter(trip => !trip.sample && trip.savedChecklist?.items?.length);
+  return data.trips.filter(trip => !trip.sample && (trip.savedChecklist?.items?.length || trip.savedChecklist?.shopping?.length));
 }
 
 function saveChecklistForm(trip) {
@@ -679,8 +729,10 @@ function saveChecklistForm(trip) {
     const items = trip.items.map(item => ({
       name: item.name, category: item.category, heading: packingHeading(item),
       quantity: item.quantity, timing: item.timing, note: item.note, returnable: item.returnable,
+      ...(item.needsBuying ? { needsBuying: true } : {}),
     }));
-    const savedChecklist = { name, items };
+    const shopping = trip.shopping?.map(({ name, quantity }) => ({ name, quantity }));
+    const savedChecklist = { name, items, ...(shopping?.length ? { shopping } : {}) };
     // Match the shared trip limit, including the spaces in Postgres's JSONB text output.
     const sharedContent = JSON.stringify({ ...trip, savedChecklist }).replace(/"(?:[^"\\]|\\.)*"|[,:]/g,
       token => token.length === 1 ? token + ' ' : token);
@@ -702,7 +754,10 @@ function tripFields(template) {
     <label><span>Return date <small>(optional)</small></span><input type="date" name="returnDate"></label></div>`;
   return `${saved.length ? `<label>Use a saved checklist<select name="savedChecklist">
     <option value="">Start with a new checklist</option>
-    ${saved.map(trip => `<option value="${escapeHtml(trip.id)}">${escapeHtml(trip.savedChecklist.name)} · ${trip.savedChecklist.items.length} items</option>`).join('')}
+    ${saved.map(trip => {
+      const count = trip.savedChecklist.items.length + (trip.savedChecklist.shopping?.length ?? 0);
+      return `<option value="${escapeHtml(trip.id)}">${escapeHtml(trip.savedChecklist.name)} · ${count} ${count === 1 ? 'item' : 'items'}</option>`;
+    }).join('')}
     </select></label>` : ''}
   <label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
   <label>Trip type<select name="type">${selectOptions({ travel: 'Travel', hospital: 'Hospital bag' }, hospital ? 'hospital' : 'travel')}</select></label>${dates}
@@ -726,6 +781,9 @@ function createTrip(values, form) {
   const items = source ? source.savedChecklist.items.map(item => ({ ...item, id: id(), packed: false }))
     : starter ? suggestions.map(itemFromGuide) : [];
   const trip = { id: id(), name: name.trim(), type, age, departure, returnDate, items, returning: null };
+  if (source?.savedChecklist.shopping?.length) {
+    trip.shopping = source.savedChecklist.shopping.map(item => ({ ...item, id: id(), bought: false }));
+  }
   data.trips.unshift(trip);
   navigateToTrip(trip);
   notify('Trip created.');
@@ -823,6 +881,7 @@ function itemForm(trip, itemId, defaultCategory = BAG) {
     <label data-custom-heading hidden>New heading name<input name="customHeading" maxlength="60" placeholder="e.g. Swimming" disabled></label>
     ${returning ? '' : `<label>When to pack<select name="timing">${selectOptions(timings, item?.timing ?? EARLY)}</select></label>`}
     <label>Note <small>Optional</small><input name="note" maxlength="230" value="${escapeHtml(item?.note)}"></label>
+    ${returning ? '' : `<label class="check"><input type="checkbox" name="needsBuying" ${item?.needsBuying ? 'checked' : ''}> Need to buy</label>`}
     ${returning ? '' : `<label class="check" data-returnable><input type="checkbox" name="returnable" ${(item?.returnable ?? true) ? 'checked' : ''}> Include on the return checklist if packed</label>`}`;
   let headingChoices = [];
   const form = openForm(item ? 'Edit item' : 'Add new item', body, (values, form) => {
@@ -841,25 +900,42 @@ function itemForm(trip, itemId, defaultCategory = BAG) {
       field.reportValidity();
       return;
     }
-    const entry = item ?? { id: id(), packed: false, home: false };
+    const latest = data.trips.find(entry => entry.id === trip.id);
+    const currentList = returning ? latest?.returning : latest?.items;
+    const existing = itemId && currentList?.find(entry => entry.id === itemId);
+    if (!currentList || (itemId && !existing)) {
+      form.elements.name.setCustomValidity('This packing item is no longer available.');
+      form.elements.name.reportValidity();
+      return;
+    }
+    const entry = existing || { id: id(), packed: false, home: false };
     const heading = headingChoices.find(label => label.toLowerCase() === typedHeading.toLowerCase()) ?? typedHeading;
     Object.assign(entry, { name, category, heading, quantity: Number(values.get('quantity')), timing: values.get('timing') ?? DAY, note: values.get('note').trim() });
     if (returning) {
       entry.editedForReturn = true;
-      entry.returnOnly = !trip.items.some(outbound => outbound.id === entry.id);
+      entry.returnOnly = !latest.items.some(outbound => outbound.id === entry.id);
     } else {
       entry.returnable = category !== TODO && values.has('returnable');
+      if (entry.needsBuying || values.has('needsBuying')) {
+        entry.needsBuying = values.has('needsBuying');
+        if (!entry.needsBuying) entry.bought = false;
+      }
     }
-    if (!item) list.push(entry);
-    if (!returning) refreshReturnItems(trip);
+    if (!existing) currentList.push(entry);
+    if (!returning) refreshReturnItems(latest);
     finish(item ? 'Item saved.' : 'Item added.', `item-${entry.id}`);
   }, { label: item ? 'Save item' : 'Add to checklist', remove: item && (() => {
-    if (returning && !item.returnOnly) {
-      trip.returnExcluded ??= [];
-      trip.returnExcluded.push(item.id);
+    const latest = data.trips.find(entry => entry.id === trip.id);
+    const currentList = returning ? latest?.returning : latest?.items;
+    const index = currentList?.findIndex(entry => entry.id === itemId);
+    if (index >= 0) {
+      if (returning && !currentList[index].returnOnly) {
+        latest.returnExcluded ??= [];
+        latest.returnExcluded.push(itemId);
+      }
+      currentList.splice(index, 1);
+      if (!returning) refreshReturnItems(latest);
     }
-    list.splice(list.indexOf(item), 1);
-    if (!returning) refreshReturnItems(trip);
     finish('Item removed.');
   }) });
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
@@ -950,6 +1026,7 @@ app.addEventListener('click', event => {
   }
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
   if (next.edit) itemForm(trip, next.edit);
+  if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(trip, next.editShopping);
   if (next.action === 'new') tripForm();
   if (next.action === 'save-checklist') saveChecklistForm(trip);
   if (next.action === 'change-password') passwordForm();
@@ -1019,9 +1096,18 @@ app.addEventListener('click', event => {
 
 app.addEventListener('change', event => {
   if (event.target.dataset.taskComplete) return completeTripTask(event.target);
-  const { item: itemId } = event.target.dataset;
-  if (!itemId) return;
+  const { item: itemId, buyItem } = event.target.dataset;
+  if (!itemId && !buyItem) return;
   const trip = currentTrip();
+  if (buyItem) {
+    const item = trip.items.find(entry => entry.id === buyItem && entry.needsBuying)
+      ?? trip.shopping?.find(entry => entry.id === buyItem);
+    if (item) {
+      item.bought = event.target.checked;
+      finish(null, event.target.id);
+    }
+    return;
+  }
   const returning = mode === 'back';
   const item = (returning ? trip.returning : trip.items).find(entry => entry.id === itemId);
   item[returning ? 'home' : 'packed'] = event.target.checked;

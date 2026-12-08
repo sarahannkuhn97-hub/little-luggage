@@ -198,6 +198,7 @@ function mergeTrip(base, local, remote) {
   };
   const merged = changes(base, local, remote);
   merged.items = items(base.items, local.items, remote.items);
+  if (local.shopping || remote.shopping) merged.shopping = items(base.shopping, local.shopping, remote.shopping);
   merged.returnExcluded = [...new Set([...(remote.returnExcluded ?? []), ...(local.returnExcluded ?? [])])];
   if (local.returning || remote.returning) {
     merged.returning = items(base.returning ?? [], local.returning ?? [], remote.returning ?? []);

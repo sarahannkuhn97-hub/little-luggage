@@ -97,6 +97,9 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
   display: flex; align-items: center; justify-content: space-between; background: var(--moss); color: var(--white); }
 [data-check-group="parent"] .group-header { background: #644b3e; }
 [data-check-group="todo"] .group-header { background: #795522; }
+[data-check-group="shopping"] .group-header { background: var(--ink); }
+.shopping-count { padding: 9px 0 4px; font-size: .85rem; }
+.shopping-tag { flex: none; color: var(--ink); background: var(--honey); border-radius: 6px; padding: 2px 5px; font-size: .72rem; }
 .group-header h3 { font-family: Georgia, serif; font-size: 1.5rem; }
 .group-header .icon-button { color: inherit; }
 .group-header .icon-button:hover { background: #ffffff26; }
@@ -186,6 +189,7 @@ dialog::backdrop { background: #282e235c; }
 .quick-footer .quick-custom { display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; padding: 9px 12px;
   min-height: 56px; border-color: var(--field-border); color: var(--moss); text-align: left; font-size: 1.06rem; }
 .quick-custom small { grid-column: 2; font-size: .8rem; font-weight: 500; }
+.quick-buy { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 4px; }
 form { display: grid; gap: 12px; }
 form label { display: grid; gap: 4px; font-weight: 650; min-width: 0; }
 .heading-field { display: grid; gap: 4px; }
