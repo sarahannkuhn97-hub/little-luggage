@@ -174,6 +174,7 @@ function openHeadingAdd(trip, category, heading) {
     });
     list.push(...items);
     if (!returning) refreshReturnItems(latest);
+    collapsedHeadings.delete(headingKey(latest, returning, category, heading));
     const firstItem = 'item-' + items[0].id;
     finish(`${items.length} ${items.length === 1 ? 'item' : 'items'} added under ${heading}.`, firstItem);
     document.getElementById(firstItem)?.scrollIntoView({ block: 'nearest' });

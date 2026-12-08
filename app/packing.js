@@ -8,6 +8,7 @@ const ICONS = {
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   star: '<path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3m0-14-3 3m-8 8-3 3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   tasks: '<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M9 5V3h6v2M8 13l3 3 5-6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -21,6 +22,8 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 const localKey = 'little-luggage-v1';
 const categories = { baby: 'Baby', parent: 'For you', todo: 'To do' };
 const timings = { early: 'Pack ahead', night: 'Night before', day: 'On the day' };
+const collapsedHeadings = new Set();
+const headingKey = (trip, returning, category, heading) => JSON.stringify([trip.id, returning, category, heading.toLowerCase()]);
 const app = document.querySelector('#app');
 const editor = document.querySelector('#editor');
 const status = document.querySelector('#status');
@@ -382,15 +385,21 @@ function checklist(trip) {
       if (!headings.has(key)) headings.set(key, { label, entries: [] });
       headings.get(key).entries.push(item);
     }
-    const items = entries => `<ul class="items">${entries.map(row).join('')}</ul>`;
-    return `<section class="check-group" aria-labelledby="group-${category}">
+    return `<section class="check-group" data-check-group="${category}" aria-labelledby="group-${category}">
       <div class="group-header"><h3 id="group-${category}">${title}</h3>
       <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
-      ${[...headings.values()].map(({ label, entries }) => `<div class="subheading-row">
-      <h4 class="subheading">${escapeHtml(label)}</h4>
-      <button type="button" class="icon-button heading-add" data-action="add-under-heading"
-        data-category="${category}" data-heading="${escapeHtml(label)}"
-        aria-label="Add items under ${escapeHtml(label)} in ${title}">${icon('plus')}</button></div>${items(entries)}`).join('')}
+      ${[...headings.values()].map(({ label, entries }, index) => {
+        const controls = `heading-items-${category}-${index}`;
+        const expanded = !collapsedHeadings.has(headingKey(trip, returning, category, label));
+        return `<div class="subheading-row"><h4 class="subheading">
+          <button type="button" class="heading-toggle" data-action="toggle-heading" data-category="${category}"
+            data-heading="${escapeHtml(label)}" aria-expanded="${expanded}" aria-controls="${controls}">
+            ${icon('chevron')}<span>${escapeHtml(label)}</span></button></h4>
+          <button type="button" class="icon-button heading-add" data-action="add-under-heading"
+            data-category="${category}" data-heading="${escapeHtml(label)}"
+            aria-label="Add items under ${escapeHtml(label)} in ${title}">${icon('plus')}</button></div>
+          <ul id="${controls}" class="items" ${expanded ? '' : 'hidden'}>${entries.map(row).join('')}</ul>`;
+      }).join('')}
       ${headings.size ? '' : '<p class="empty">No items yet.</p>'}
     </section>`;
   }).join('');
@@ -949,6 +958,13 @@ app.addEventListener('click', event => {
   if (next.action === 'guide-new') tripForm(guide);
   if (next.action === 'dates') datesForm(trip);
   if (next.action === 'add') openQuickAdd(trip, next.category);
+  if (next.action === 'toggle-heading') {
+    const key = headingKey(trip, mode === 'back', next.category, next.heading);
+    const expanded = collapsedHeadings.delete(key);
+    if (!expanded) collapsedHeadings.add(key);
+    button.setAttribute('aria-expanded', String(expanded));
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
+  }
   if (next.action === 'add-under-heading') openHeadingAdd(trip, next.category, next.heading);
   if (next.action === 'notifications') {
     if (device.remindersEnabled()) notify('Phone reminders are on.');
