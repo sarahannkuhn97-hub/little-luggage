@@ -4,3 +4,5 @@ local.properties
 *.jks
 *.keystore
 app/cloud-config.js
+app/family-photo.webp
+android/photo-launcher/drawable-nodpi/launcher_photo.png

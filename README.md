@@ -4,9 +4,9 @@ An Android-first baby and family packing planner. Open [the browser preview](app
 
 ## Packing flow
 
-1. Choose **New trip**, enter your dates, and select an age guide or the hospital bag. You can also start with a blank checklist.
-2. Add or edit items with a quantity, note, category and packing stage. Mark items checked as you pack them or finish a task.
-3. Select **Coming home** and **Start return checklist**. Confirm your return date. The app copies the items marked packed and set to come home into a fresh checklist. You can add items you picked up and remove any you used up during the trip.
+1. The first screen is **New trip**. Enter your dates and select an age guide or the hospital bag. You can also start with a blank checklist.
+2. Check items off in the **Baby**, **For you** and **To do** sections on one scrolling page. When adding an item, use **Heading** to group it with things like feeding or sleep.
+3. Select **Return list**. If you skipped the return date, the app asks for it here. The return list pulls in the things you checked off and marked to come home. It has its own checkboxes, and you can add things you picked up or remove anything you used up.
 
 Travel items can be scheduled for three days before departure, the evening before, or the day you leave. Hospital bag planning starts three weeks before the due date. On Android, allow **Phone reminders** from the packing schedule for system notifications. The default times are 08:00 for pack-ahead, departure and return reminders, and 18:00 for the night-before reminder, in the device’s local time. Android can delay delivery.
 
@@ -22,9 +22,13 @@ The script signs and verifies `dist/Little-Luggage.apk`. Keep the generated, ign
 
 ## Family sharing
 
-This preview saves trips in the device’s app storage and works offline. The Family screen describes the planned shared workflow. Supabase setup is pending.
+Each parent uses their own mobile number and password and confirms the number by SMS. One parent creates the family, enters their partner’s mobile number, and shares the invitation from the Family screen. The invitation expires in two days and can be redeemed once, by the verified number it was created for.
 
-For the Supabase version, each parent gets their own email login. One parent creates a household and invites the other email address. Household membership grants access to the same trips, while row-level security restricts trips and checklist items to that household. Updates to individual checklist items let both parents pack at once. Create the return list in one database transaction so it captures the same packed items for both parents.
+Trips sync to Supabase after you create or join a family. If you used a local build first, choose **Copy trips from this device** when you’re ready to share those trips. Shared checklists refresh while the app is open, and offline edits are saved on the device and retried when you reconnect.
+
+The [family download page](https://sarahannkuhn97-hub.github.io/little-luggage/app/#family) uses the same account and invitation flow. **Get APK download link** requests a short-lived Supabase Storage link. The private bucket serves `<family-id>/Little-Luggage.apk` only to members of that family. Keep photo builds in this bucket. GitHub Releases may carry public builds with the suitcase artwork.
+
+The Supabase dashboard needs an [SMS provider with phone confirmation enabled](https://supabase.com/docs/guides/auth/phone-login). Apply the repository’s Supabase migration to the Little Luggage project, then upload the signed APK to the private bucket folder named for the family’s ID.
 
 ## Packing sources
 
@@ -35,3 +39,7 @@ The Guides tab links to the [NHS hospital bag checklist](https://www.nhs.uk/best
 The suitcase art in [app/suitcase.webp](app/suitcase.webp) was made with built-in ImageGen using this prompt.
 
 > Illustration asset for the header of Little Luggage, a cute and stylish baby packing checklist. Isolated open dusty-rose pink retro suitcase holding a soft caramel teddy bear, a cream folded baby blanket and a sprig of sage green leaves. A few tiny pink and golden stars around it. Square composition, full silhouette in frame with minimal padding. Premium tactile clay and soft fabric textures, softly lit like a product photo, with cute nursery-book personality and a muted pastel colour palette. Transparent background. No letters, labels or typography.
+
+An optional local `app/family-photo.webp` takes the place of the suitcase illustration in the header. Git ignores this photo. The Android build includes it when present, so use a clean checkout to produce a public APK with the suitcase artwork.
+
+For the local family launcher icon, add `-PhotoLauncher` to the build command. It uses the private, Git-ignored artwork at `android/photo-launcher/drawable-nodpi/launcher_photo.png`. The normal build uses the illustrated suitcase icon.

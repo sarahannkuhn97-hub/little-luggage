@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)] [string] $JavaHome,
     [Parameter(Mandatory)] [string] $AndroidJar,
-    [Parameter(Mandatory)] [string] $BuildTools
+    [Parameter(Mandatory)] [string] $BuildTools,
+    [switch] $PhotoLauncher
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,8 +25,19 @@ function Invoke-Tool([string] $Executable, [string[]] $Arguments) {
 }
 
 $resourceZip = Join-Path $work 'resources.zip'
+$resources = Join-Path $PSScriptRoot 'res'
+if ($PhotoLauncher) {
+    $photo = Join-Path $PSScriptRoot 'photo-launcher/drawable-nodpi/launcher_photo.png'
+    if (!(Test-Path -LiteralPath $photo -PathType Leaf)) { throw 'The local photo launcher artwork is missing.' }
+    $stagedResources = Join-Path $work 'res'
+    Copy-Item -LiteralPath $resources -Destination $stagedResources -Recurse
+    New-Item -ItemType Directory -Path (Join-Path $stagedResources 'drawable-nodpi') | Out-Null
+    Copy-Item -LiteralPath $photo -Destination (Join-Path $stagedResources 'drawable-nodpi/launcher_photo.png')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'photo-launcher/ic_launcher.xml') -Destination (Join-Path $stagedResources 'mipmap-anydpi-v26/ic_launcher.xml') -Force
+    $resources = $stagedResources
+}
 Invoke-Tool (Join-Path $BuildTools 'aapt2.exe') @(
-    'compile', '--dir', (Join-Path $PSScriptRoot 'res'), '-o', $resourceZip
+    'compile', '--dir', $resources, '-o', $resourceZip
 )
 Invoke-Tool (Join-Path $BuildTools 'aapt2.exe') @(
     'link', '--manifest', (Join-Path $PSScriptRoot 'AndroidManifest.xml'), '-I', $AndroidJar,

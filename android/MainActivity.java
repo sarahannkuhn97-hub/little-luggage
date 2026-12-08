@@ -20,6 +20,7 @@ import java.util.Collections;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
+    private static final String CLOUD_HOST = "nwzjnghywwotikmbtcma.supabase.co";
     private static final String HOME = "https://" + HOST + "/index.html";
     private static String mimeType(String path) {
         if (path == null) return null;
@@ -27,8 +28,10 @@ public final class MainActivity extends Activity {
             case "/index.html": return "text/html";
             case "/style.css": return "text/css";
             case "/guides.js":
+            case "/cloud.js":
             case "/packing.js": return "text/javascript";
-            case "/suitcase.webp": return "image/webp";
+            case "/suitcase.webp":
+            case "/family-photo.webp": return "image/webp";
             default: return null;
         }
     }
@@ -36,8 +39,8 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(61, 48, 45));
-        getWindow().setNavigationBarColor(Color.rgb(61, 48, 45));
+        getWindow().setStatusBarColor(Color.rgb(0, 90, 94));
+        getWindow().setNavigationBarColor(Color.rgb(0, 90, 94));
         Reminders.createChannel(this);
         WebView view = new WebView(this);
         view.getSettings().setJavaScriptEnabled(true);
@@ -50,6 +53,8 @@ public final class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView webView, WebResourceRequest request) {
                 Uri url = request.getUrl();
+                if (!request.isForMainFrame() && "https".equals(url.getScheme()) && CLOUD_HOST.equals(url.getHost())
+                        && url.getPort() == -1) return null;
                 String path = url.getPath();
                 String mime = mimeType(path);
                 if (isLocal(url) && mime != null) {
@@ -87,6 +92,17 @@ public final class MainActivity extends Activity {
     }
 
     private final class DeviceBridge {
+        @JavascriptInterface
+        public void shareInvite(String link) {
+            if (link == null || !link.matches("https://sarahannkuhn97-hub\\.github\\.io/little-luggage/app/#join=[0-9a-f]{64}")) return;
+            runOnUiThread(() -> {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, "Join my family on Little Luggage: " + link);
+                startActivity(Intent.createChooser(share, "Share your family invite"));
+            });
+        }
+
         @JavascriptInterface
         public boolean remindersEnabled() {
             return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();

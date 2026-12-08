@@ -44,36 +44,61 @@ function itemFromGuide([name, category, timing, note = '', returnable = true]) {
 }
 
 function id() {
-  return globalThis.crypto.randomUUID?.() ?? Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function example() {
-  const today = calendarDate();
-  const items = [TRAVEL[0], TRAVEL[1], TRAVEL[3], TRAVEL[4], TRAVEL[10], TRAVEL[13], TRAVEL[17], TRAVEL[19], TRAVEL[22]].map(itemFromGuide);
-  items[2].quantity = 4;
-  items[2].packed = true;
-  items[3].packed = true;
-  const trip = { id: id(), name: 'A weekend away', type: 'travel', age: '2', departure: shift(today, 7), returnDate: shift(today, 9), items, returning: null, sample: true };
-  return { trips: [trip], active: trip.id };
-}
-
-function load() {
+function load(key = localKey) {
   try {
-    const saved = JSON.parse(localStorage.getItem(localKey));
-    if (Array.isArray(saved?.trips)) return saved;
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved?.trips)) {
+      for (const trip of saved.trips) {
+        if (!trip.returning || trip.returnExcluded) continue;
+        const outbound = new Map(trip.items.map(item => [item.id, item]));
+        const carried = new Set(trip.returning.map(item => item.id));
+        trip.returnExcluded = trip.items.filter(item => item.packed && item.returnable && !carried.has(item.id)).map(item => item.id);
+        for (const entry of trip.returning) {
+          const original = outbound.get(entry.id);
+          entry.returnOnly = !original;
+          entry.editedForReturn = !original || ['name', 'category', 'quantity', 'note'].some(field => entry[field] !== original[field]);
+        }
+      }
+      return saved;
+    }
   } catch {
-    return example();
+    return { trips: [], active: null };
   }
-  return example();
+  return { trips: [], active: null };
 }
 
 let data = load();
-let page = 'packing';
+let page = (location.hash === '#family' || location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
 let mode = data.trips.find(trip => trip.id === data.active)?.returning ? 'back' : 'out';
-let filter = 'all';
 let guide = '1';
+let membership;
+let sharedKey;
+let syncWork;
+let baseline = new Map();
+let pending = {};
+let pendingPhone = '';
+let inviteCode = new URLSearchParams(location.hash.slice(1)).get('join') ?? '';
+let inviteLink = '';
+let accountMessage = '';
+let downloadLink = '';
+let accountBusy = false;
+let accountReady = false;
 
 const currentTrip = () => data.trips.find(trip => trip.id === data.active);
+
+if (currentTrip()?.sample) {
+  const realTrip = data.trips.find(trip => !trip.sample);
+  data.active = realTrip?.id ?? null;
+  mode = realTrip?.returning ? 'back' : 'out';
+}
 
 function notify(message) {
   status.textContent = message;
@@ -84,7 +109,17 @@ function notify(message) {
 
 function save() {
   try {
-    localStorage.setItem(localKey, JSON.stringify(data));
+    localStorage.setItem(sharedKey ?? localKey, JSON.stringify(data));
+    if (sharedKey) {
+      for (const trip of data.trips) {
+        const original = baseline.get(trip.id)?.content;
+        if (JSON.stringify(trip) !== JSON.stringify(original)) {
+          pending[trip.id] = { base: pending[trip.id]?.base ?? original ?? null, local: structuredClone(trip) };
+        }
+      }
+      persistPending();
+      syncShared();
+    }
   } catch {
     notify('This device could not save your change.');
   }
@@ -93,18 +128,109 @@ function save() {
   }
 }
 
-function remindersFor(trip) {
-  if (trip.returning) {
-    const open = trip.returning.filter(item => !item.home).length;
-    return open ? [{ date: trip.returnDate, hour: 8, title: trip.name, message: `Check ${open} remaining items before heading home.` }] : [];
+function persistPending() {
+  localStorage.setItem(sharedKey + '-pending', JSON.stringify(pending));
+}
+
+async function writeTrip(family, entry) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const latest = (await cloud.trips(family)).find(row => row.id === entry.local.id);
+    const content = mergeTrip(entry.base, entry.local, latest?.content);
+    refreshReturnItems(content);
+    try {
+      const saved = await cloud.write(family, content, latest?.revision);
+      if (saved) return saved;
+    } catch (error) {
+      if (error.code !== '23505') throw error;
+    }
   }
+  throw new Error('Another device is updating this trip. Your edits are saved here and will retry.');
+}
+
+function syncShared() {
+  if (!sharedKey || syncWork || !navigator.onLine) return syncWork;
+  const key = sharedKey;
+  const family = membership.family_id;
+  const current = () => key === sharedKey;
+  syncWork = (async () => {
+    for (const [id, entry] of Object.entries(pending)) {
+      if (!current()) return;
+      const saved = await writeTrip(family, entry);
+      if (!current()) return;
+      baseline.set(id, saved);
+      if (pending[id] === entry) delete pending[id];
+      else pending[id].base = entry.local;
+      persistPending();
+    }
+    const rows = await cloud.trips(family);
+    if (!current()) return;
+    const sharedTrips = rows.map(row => {
+      baseline.set(row.id, row);
+      return pending[row.id]?.local ?? row.content;
+    });
+    for (const [id, entry] of Object.entries(pending)) {
+      if (!rows.some(row => row.id === id)) sharedTrips.push(entry.local);
+    }
+    sharedTrips.sort((a, b) => b.departure.localeCompare(a.departure));
+    if (JSON.stringify(data.trips) !== JSON.stringify(sharedTrips)) {
+      data.trips = sharedTrips;
+      data.active = currentTrip()?.id ?? sharedTrips[0]?.id ?? null;
+      localStorage.setItem(key, JSON.stringify(data));
+      if (!editor.open && !document.activeElement?.closest('form')) {
+        render(document.activeElement?.id);
+      }
+    }
+  })().catch(error => {
+    if (!current()) return;
+    if (!cloud.user()) {
+      leaveShared();
+      render();
+    }
+    if (Object.keys(pending).length) notify(error.message);
+  }).finally(() => { syncWork = null; });
+  return syncWork;
+}
+
+function leaveShared() {
+  if (sharedKey) {
+    sharedKey = null;
+    data = load();
+    baseline = new Map();
+    pending = {};
+  }
+  membership = null;
+  downloadLink = '';
+  inviteLink = '';
+  mode = currentTrip()?.returning ? 'back' : 'out';
+}
+
+async function connectFamily() {
+  const nextMembership = await cloud.membership();
+  if (!nextMembership) return;
+  const previous = currentTrip()?.id;
+  const rows = await cloud.trips(nextMembership.family_id);
+  membership = nextMembership;
+  sharedKey = `${localKey}-${cloud.user()}-${membership.family_id}`;
+  data = load(sharedKey);
+  baseline = new Map(rows.map(row => [row.id, row]));
+  try { pending = JSON.parse(localStorage.getItem(sharedKey + '-pending')) ?? {}; } catch { pending = {}; }
+  data.trips = Object.values(pending).map(entry => entry.local);
+  data.trips.push(...rows.filter(row => !pending[row.id]).map(row => row.content));
+  if (!currentTrip()) data.active = data.trips.find(trip => trip.id === previous)?.id ?? data.trips[0]?.id ?? null;
+  mode = currentTrip()?.returning ? 'back' : 'out';
+  await syncShared();
+}
+
+function remindersFor(trip) {
   const dates = scheduleDates(trip);
   const reminders = Object.keys(timings).flatMap(timing => {
     const open = trip.items.filter(item => item.timing === timing && !item.packed).length;
     return open ? [{ date: dates[timing], hour: timing === NIGHT ? 18 : 8, title: trip.name, message: `${timings[timing]} · ${open} things to check.` }] : [];
   });
-  if (trip.returnDate) {
-    reminders.push({ date: trip.returnDate, hour: 8, title: trip.name, message: 'Start your return checklist before heading home.' });
+  const open = trip.returning?.filter(item => !item.home).length;
+  if (trip.returnDate && (open === undefined || open > 0)) {
+    reminders.push({ date: trip.returnDate, hour: 8, title: trip.name,
+      message: open === undefined ? 'Open your return list before heading home.' : `Check ${open} remaining items before heading home.` });
   }
   return reminders;
 }
@@ -117,38 +243,55 @@ function datePill(iso, fallback) {
   return `<span class="pill">${icon('calendar')} ${iso ? formatDate(iso) : fallback}</span>`;
 }
 
+function heroArtwork() {
+  return '<img class="hero-photo" src="family-photo.webp" alt="Two children on a picnic blanket">';
+}
+
 function render(focus) {
   const nav = [
     ['packing', 'Packing', 'bag'], ['guides', 'Guides', 'book'], ['family', 'Family', 'people'],
   ].map(([key, label, symbol]) => `<button data-page="${key}" ${page === key ? 'aria-current="page"' : ''}>${icon(symbol)}${label}</button>`).join('');
   const trip = currentTrip();
-  const title = { packing: 'Packing planner', guides: 'Packing guides', family: 'Family packing' }[page];
+  const firstTrip = page === 'packing' && !trip;
   const body = page === 'packing' ? packingPage(trip) : page === 'guides' ? guidesPage(trip) : familyPage();
   app.innerHTML = `<div class="layout">
     <aside class="sidebar"><div class="brand"><div class="brand-mark">${icon('bag')}</div><div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
       <nav class="nav" aria-label="Main navigation">${nav}</nav>
-      <div class="device"><strong>${icon('phone')} On this device</strong>Trip lists save as you go.</div>
+      <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main><div class="top"><span class="top-title">${title}</span><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>${body}</main>
+    <main>${firstTrip ? '' : `<div class="top"><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>`}${body}</main>
   </div>`;
+  const art = app.querySelector('.hero-photo');
+  if (art) {
+    const useSuitcase = () => {
+      art.classList.replace('hero-photo', 'hero-illustration');
+      art.alt = '';
+      art.src = 'suitcase.webp';
+    };
+    if (art.complete && !art.naturalWidth) useSuitcase();
+    else art.addEventListener('error', useSuitcase, { once: true });
+  }
+  if (firstTrip) bindTripForm(app.querySelector('#first-trip'));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
 function packingPage(trip) {
   if (!trip) {
-    return `<div class="hero"><div><h1>Pack for your next trip</h1><p>Choose your dates, add what you need and check everything off as you go.</p></div><img src="suitcase.webp" alt=""></div>`;
+    return `<div class="start stack"><div class="hero"><div><h1>New trip</h1><p>Add your dates to start packing.</p></div>${heroArtwork()}</div>
+      <form class="card" id="first-trip">${tripFields()}<button class="button primary" type="submit">${icon('plus')} Create trip</button></form>
+      ${data.trips.length ? tripList() : ''}</div>`;
   }
   const hospital = trip.type === 'hospital';
   const age = AGES[trip.age] ?? AGES.other;
-  return `<section class="hero"><div>
+  return `<section class="hero trip-hero"><div>
       <span class="eyebrow">${icon(hospital ? 'heart' : 'bag')} ${hospital ? 'Hospital bag' : 'Trip checklist'}</span>
-      <h1>${escapeHtml(trip.name)}</h1><p>${hospital ? 'Plan what to bring for you, baby and your support person.' : 'Pack for baby and yourself, with a checklist for the way home.'}</p>
-      <div class="hero-meta">${datePill(trip.departure)}${datePill(trip.returnDate, 'Return open')}<span class="pill">${hospital ? 'Newborn' : age.label}</span></div>
-    </div><img src="suitcase.webp" alt=""></section>
+      <h1>${escapeHtml(trip.name)}</h1>
+      <div class="hero-meta">${datePill(trip.departure)}${datePill(trip.returnDate, 'Return date open')}<span class="pill">${hospital ? 'Newborn' : age.label}</span></div>
+    </div>${heroArtwork()}</section>
     ${trip.sample ? `<p class="sample">${icon('info')} This is an example trip. Select New trip to make your own.</p>` : ''}
     <div class="work">
       <div class="stack">${checklist(trip)}${tripList()}</div>
-      <div class="stack">${progressCard(trip)}${scheduleCard(trip)}
+      <div class="stack">${scheduleCard(trip)}
         <section class="card tip"><h3 class="heading-icon">${icon('star')} ${hospital ? 'Hospital bag tip' : trip.age === 'other' ? 'Packing for your baby' : `Packing at ${age.label.toLowerCase()}`}</h3>
         <p>${hospital ? 'Check what your maternity unit provides and aim to have the bag ready ahead of the due date.' : age.tip}</p></section>
       </div>
@@ -158,44 +301,42 @@ function packingPage(trip) {
 function checklist(trip) {
   const returning = mode === 'back';
   const list = returning ? (trip.returning ?? []) : trip.items;
-  const filtered = list.filter(item => filter === 'all' || item.category === filter);
-  let empty = 'Nothing in this category yet.';
-  if (returning && !trip.returning) empty = 'Choose your return date and start a return list from the things you packed.';
-  else if (returning && !list.length) empty = 'No return items yet. You can add things you picked up during the trip.';
+  const groups = returning ? { baby: categories.baby, parent: categories.parent } : categories;
+  const count = list.filter(item => returning ? item.home : item.packed).length;
   const row = item => {
     const checked = returning ? item.home : item.packed;
-    const canEdit = returning || !trip.returning;
-    return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${item.id}" data-item="${item.id}" ${checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
-      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span><small>${categories[item.category]}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</small></span></label>
+    return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${escapeHtml(item.id)}" data-item="${escapeHtml(item.id)}" ${checked ? 'checked' : ''}>
+      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</span></label>
       ${returning ? '' : `<span class="timing">${timings[item.timing]}</span>`}
-      ${canEdit ? `<button class="icon-button" data-edit="${item.id}" aria-label="Edit ${escapeHtml(item.name)}">${icon('edit')}</button>` : ''}</li>`;
+      <button class="icon-button" data-edit="${escapeHtml(item.id)}" aria-label="Edit ${escapeHtml(item.name)}">${icon('edit')}</button></li>`;
   };
-  const footer = returning
-    ? (trip.returning ? 'Add item' : 'Start return checklist')
-    : (trip.returning ? '' : 'Add item');
-  return `<section class="card checklist"><div class="card-header"><div><h2>Checklist</h2><small>${returning ? 'Check each item as it goes back into your bag.' : trip.returning ? 'Departure list saved when you started the return checklist.' : 'Check things off as you pack or finish them.'}</small></div>
-  ${footer === 'Add item'
-    ? `<button class="button add-item" data-action="add">${icon('plus')} Add item</button>`
-    : `<button class="icon-button" data-action="dates" aria-label="Edit trip dates">${icon('calendar')}</button>`}</div>
-  <div class="mode" aria-label="Packing direction">
-    <button data-mode="out" aria-pressed="${!returning}">Packing to go</button><button data-mode="back" aria-pressed="${returning}">Coming home</button>
-  </div>
-  ${list.length ? `<div class="filters" aria-label="Checklist categories">${Object.entries({ all: 'All', ...categories }).filter(([name]) => !returning || name !== TODO).map(([name, label]) => `<button class="filter" data-filter="${name}" aria-pressed="${filter === name}">${label}</button>`).join('')}</div>` : ''}
-  ${filtered.length ? `<ul class="items">${filtered.map(row).join('')}</ul>` : `<p class="empty">${empty}</p>`}
-  ${footer === 'Start return checklist' ? `<div class="list-foot"><button class="button" data-action="start-return">${icon('plus')} ${footer}</button></div>` : ''}
-  </section>`;
-}
-
-function progressCard(trip) {
-  const returning = mode === 'back';
-  const list = returning ? (trip.returning ?? []) : trip.items;
-  const count = list.filter(item => returning ? item.home : item.packed).length;
-  return `<section class="card progress-card">
-    <h3 class="heading-icon">${icon('check')} ${returning ? 'Return progress' : 'Packing progress'}</h3>
-    <div class="progress-line"><span>${count} of ${list.length} checked</span><strong>${list.length ? Math.round(count / list.length * 100) : 0}%</strong></div>
-    <progress aria-label="Checklist progress" value="${count}" max="${list.length || 1}"></progress>
-    <a class="schedule-link" href="#packing-schedule">${returning ? 'Return date and reminders' : 'See when to pack'}</a>
+  const sections = Object.entries(groups).map(([category, title]) => {
+    const headings = new Map();
+    for (const item of list.filter(entry => entry.category === category)) {
+      const key = item.heading || '';
+      if (!headings.has(key)) headings.set(key, []);
+      headings.get(key).push(item);
+    }
+    const items = entries => `<ul class="items">${entries.map(row).join('')}</ul>`;
+    return `<section class="check-group" aria-labelledby="group-${category}">
+      <div class="group-header"><h3 id="group-${category}">${title}</h3>
+      <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
+      ${headings.has('') ? items(headings.get('')) : ''}
+      ${[...headings].filter(([heading]) => heading).map(([heading, entries]) => `<h4 class="subheading">${escapeHtml(heading)}</h4>${items(entries)}`).join('')}
+      ${headings.size ? '' : '<p class="empty">No items yet.</p>'}
     </section>`;
+  }).join('');
+  return `<section class="card checklist" aria-label="Packing checklist">
+  <div class="mode" aria-label="Packing direction">
+    <button id="mode-out" data-mode="out" aria-pressed="${!returning}">Packing to go</button><button id="mode-back" data-mode="back" aria-pressed="${returning}">Return list</button>
+  </div>
+  <div class="card-header"><div><h2>${returning ? 'Return checklist' : 'Packing checklist'}</h2>
+    <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a></small></div>
+    <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
+  <progress aria-label="Checklist progress" value="${count}" max="${list.length || 1}"></progress>
+  ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
+  ${sections}
+  </section>`;
 }
 
 function scheduleCard(trip) {
@@ -216,7 +357,7 @@ function scheduleCard(trip) {
 
 function tripList() {
   return `<section class="card"><div class="card-header"><h3 class="heading-icon">${icon('bag')} Your trips</h3></div>
-    ${data.trips.map(trip => `<div class="trip-row"><div><strong>${escapeHtml(trip.name)}</strong><small>${formatDate(trip.departure)} · ${trip.type === 'hospital' ? 'Hospital' : 'Travel'}${trip.sample ? ' · Example' : ''}</small></div><button class="button" data-trip="${trip.id}" ${data.active === trip.id ? 'disabled' : ''}>${data.active === trip.id ? 'Current' : 'Open'}</button></div>`).join('')}
+    ${data.trips.map(trip => `<div class="trip-row"><div><strong>${escapeHtml(trip.name)}</strong><small>${formatDate(trip.departure)} · ${trip.type === 'hospital' ? 'Hospital' : 'Travel'}${trip.sample ? ' · Example' : ''}</small></div><button class="button" data-trip="${escapeHtml(trip.id)}" ${data.active === trip.id ? 'disabled' : ''}>${data.active === trip.id ? 'Current' : 'Open'}</button></div>`).join('')}
   </section>`;
 }
 
@@ -229,7 +370,7 @@ function guidesPage(trip) {
       <section class="card"><h2>Choose a guide</h2><div class="guide-picker">${Object.entries({ '1': '1 month', '2': '2 months', '3': '3 months', other: 'Other age', hospital: 'Hospital bag' }).map(([key, title]) => `<button class="button ${key === guide ? 'active' : ''}" data-guide="${key}" aria-pressed="${key === guide}">${title}</button>`).join('')}</div>
       <p class="muted">${hospital ? 'Check the list with your maternity unit. The hospital can tell you which supplies they provide.' : age.tip}</p>
       <div class="list-foot"><button class="button primary" data-action="guide-new">${icon('plus')} Use for a new trip</button></div>
-      ${trip && !trip.returning && !trip.sample && trip.type === (hospital ? 'hospital' : 'travel') ? '<div class="list-foot"><button class="button" data-action="guide-add">Add suggestions to current trip</button></div>' : ''}
+      ${trip && !trip.sample && trip.type === (hospital ? 'hospital' : 'travel') ? '<div class="list-foot"><button class="button" data-action="guide-add">Add suggestions to current trip</button></div>' : ''}
       </section>
       ${Object.entries(categories).map(([group, title]) => `<section class="card"><h3>${title}</h3><ul>${items.filter(item => item[1] === group).map(([name, , , note]) => `<li><strong>${name}</strong>${note ? ` <span class="muted">· ${note}</span>` : ''}</li>`).join('')}</ul></section>`).join('')}
       <section class="card"><h3>Sources</h3><p class="muted">Suggestions by month are starting points. Fit, routines and trip length help you decide what to bring.</p><ul class="sources">${SOURCES.map(([publisher, title, url]) => `<li>${publisher} · <a href="${url}" rel="noopener noreferrer">${title}</a></li>`).join('')}</ul></section>
@@ -237,13 +378,120 @@ function guidesPage(trip) {
 }
 
 function familyPage() {
+  const phone = '<label>Mobile number<input name="phone" type="tel" autocomplete="tel" placeholder="e.g. 082 123 4567" required></label>';
+  let body;
+  if (!accountReady) body = '<p>Checking your account…</p>';
+  else if (!cloud.user() && pendingPhone) {
+    body = `<h2>Confirm your mobile number</h2><p class="muted">Enter the code sent to ${escapeHtml(pendingPhone)}.</p>
+      <form class="list-foot" data-account="verify">
+        <label>SMS code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
+        <button class="button primary" type="submit">Confirm number</button></form>
+      <div class="list-foot"><button class="button" data-action="resend">Send a new code</button>
+      <button class="button" data-action="switch-phone">Change number</button></div>`;
+  } else if (!cloud.user()) {
+    body = `<h2>${inviteCode ? 'Join your family' : 'Sign in or create an account'}</h2>
+      <p class="muted">${inviteCode ? 'Use the mobile number your invite was sent to.' : 'Use your mobile number and password to share your trips.'}</p>
+      <form class="list-foot" data-account="credentials">${phone}
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="account-actions"><button class="button primary" name="op" value="login" type="submit">Sign in</button>
+        <button class="button" name="op" value="signup" type="submit">Create account</button></div>
+      </form>`;
+  } else if (!membership) {
+    body = `<h2>${inviteCode ? 'Join your family' : 'Set up family sharing'}</h2>
+      <p class="muted">${inviteCode ? 'Accept the invitation to share trips and checklists.' : 'Create a family or enter the code from a family invitation.'}</p>
+      ${inviteCode ? '<button class="button primary list-foot" data-action="join">Accept invite</button>'
+        : '<button class="button primary list-foot" data-action="create-family">Create family</button>'}
+      <form class="list-foot" data-account="join"><label>Invite code<input name="code" maxlength="64" required value="${escapeHtml(inviteCode)}"></label><button class="button" type="submit">Join with code</button></form>`;
+  } else {
+    const canImport = load().trips.some(trip => !trip.sample && !data.trips.some(shared => shared.id === trip.id));
+    body = `<h2>Your family</h2><p class="muted">Your trip lists are shared with your family.</p>
+      ${membership.role === 'owner' ? `<form class="list-foot" data-account="invite"><h3>Invite your partner</h3>${phone}
+        <button class="button" type="submit">Create invite</button></form>` : ''}
+      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this link with your partner. It’s valid for two days and is tied to their mobile number.</p>
+        <button class="button primary list-foot" data-action="share-invite">Share invite</button>
+        <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
+      ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}
+      <div class="list-foot">${downloadLink
+        ? `<a class="button primary" href="${escapeHtml(downloadLink)}">Download Android APK</a>`
+        : '<button class="button" data-action="download">Get APK download link</button>'}</div>`;
+  }
   return `<h1 class="page-title">Family packing</h1><div class="stack subpage"><section class="card">
-    <div class="card-header"><h2 class="heading-icon">${icon('people')} Shared trips</h2></div>
-    <p>Family accounts will let you and your partner use separate logins to check off the same trip.</p>
-    <p class="muted list-foot">This preview saves trips on this device. Shared trips require the Supabase setup.</p>
+    ${body}
+    ${accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
+    ${cloud.user() ? '<button class="button list-foot" data-action="logout">Sign out</button>' : ''}
   </section></div>`;
 }
 
+function normalizeInvite(value) {
+  const code = value.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(code)) throw new Error('Enter the invite code or open your family’s invite link.');
+  return code;
+}
+
+async function joinFamily(code) {
+  await cloud.join(normalizeInvite(code));
+  inviteCode = '';
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  await connectFamily();
+  accountMessage = 'You joined your family.';
+}
+
+async function accountAction(action, button) {
+  if (accountBusy) return;
+  accountBusy = true;
+  if (button) button.disabled = true;
+  accountMessage = '';
+  try {
+    await action();
+  } catch (error) {
+    accountMessage = error.message;
+    if (error.code === 'phone_provider_disabled') accountMessage = 'SMS sign-up is awaiting provider setup.';
+  } finally {
+    accountBusy = false;
+    render();
+  }
+}
+
+app.addEventListener('submit', event => {
+  const form = event.target;
+  if (!form.dataset.account) return;
+  event.preventDefault();
+  const values = new FormData(form);
+  accountAction(async () => {
+    switch (form.dataset.account) {
+      case 'credentials': {
+        const phone = internationalPhone(values.get('phone'));
+        const password = values.get('password');
+        if (event.submitter?.value === 'signup') {
+          if (password.length < 8) throw new Error('Choose a password with at least eight characters.');
+          await cloud.signup(phone, password);
+          pendingPhone = phone;
+        } else {
+          try { await cloud.login(phone, password); }
+          catch (error) {
+            if (error.code === 'phone_not_confirmed') pendingPhone = phone;
+            throw error;
+          }
+          await connectFamily();
+        }
+        break;
+      }
+      case 'verify':
+        await cloud.verify(pendingPhone, values.get('code'));
+        pendingPhone = '';
+        await connectFamily();
+        break;
+      case 'invite': {
+        const code = await cloud.invite(internationalPhone(values.get('phone')));
+        inviteLink = cloud.landing + '#join=' + code;
+        break;
+      }
+      case 'join':
+        await joinFamily(values.get('code'));
+        break;
+    }
+  }, event.submitter);
+});
 function openForm(title, body, submit, options = {}) {
   editor.innerHTML = `<form><h2 id="dialog-title">${title}</h2>${body}<div class="actions">
     ${options.remove ? '<button type="button" class="button danger" data-remove>Delete item</button>' : ''}
@@ -251,45 +499,61 @@ function openForm(title, body, submit, options = {}) {
   const form = editor.querySelector('form');
   editor.querySelector('[data-close]').onclick = () => editor.close();
   if (options.remove) editor.querySelector('[data-remove]').onclick = options.remove;
+  bindSubmit(form, submit);
+  editor.showModal();
+  return form;
+}
+
+function bindSubmit(form, submit) {
   form.onsubmit = event => {
     event.preventDefault();
     submit(new FormData(form), form);
   };
-  editor.showModal();
-  return form;
 }
 
 function selectOptions(entries, selected) {
   return Object.entries(entries).map(([key, title]) => `<option value="${key}" ${selected === key ? 'selected' : ''}>${title}</option>`).join('');
 }
 
-function tripForm(template) {
+function tripFields(template) {
   const hospital = template === 'hospital';
-  const dates = `<div class="columns"><label>Departure or due date<input type="date" name="departure" required value="${shift(calendarDate(), 7)}"></label>
-    <label>Return date <small>Optional</small><input type="date" name="returnDate"></label></div>`;
-  const body = `<label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
+  const dates = `<div class="columns"><label><span data-departure-label>${hospital ? 'Due date' : 'Departure date'}</span><input type="date" name="departure" required></label>
+    <label><span>Return date <small>(optional)</small></span><input type="date" name="returnDate"></label></div>`;
+  return `<label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
   <label>Trip type<select name="type">${selectOptions({ travel: 'Travel', hospital: 'Hospital bag' }, hospital ? 'hospital' : 'travel')}</select></label>${dates}
   <label data-age>Baby’s age on the trip<select name="age">${selectOptions(Object.fromEntries(Object.entries(AGES).map(([key, age]) => [key, age.label])), AGES[template] ? template : '1')}</select></label>
   <label class="check"><input name="starter" type="checkbox" checked> Add packing suggestions</label>`;
-  const form = openForm('New trip', body, (values, form) => {
-    const { name, type, age, departure, returnDate, starter } = Object.fromEntries(values);
-    if (!name.trim()) {
-      form.elements.name.setCustomValidity('Enter a trip name.');
-      form.elements.name.reportValidity();
-      return;
-    }
-    const suggestions = type === 'hospital' ? HOSPITAL : [...TRAVEL, ...AGES[age].items];
-    const trip = { id: id(), name: name.trim(), type, age, departure, returnDate, items: starter ? suggestions.map(itemFromGuide) : [], returning: null };
-    data.trips.unshift(trip);
-    data.active = trip.id;
-    navigateToTrip(trip);
-    notify('Trip created.');
-  }, { label: 'Create trip' });
-  const update = () => { form.querySelector('[data-age]').hidden = form.elements.type.value === 'hospital'; };
+}
+
+function createTrip(values, form) {
+  const { name, type, age, departure, returnDate, starter } = Object.fromEntries(values);
+  if (!name.trim()) {
+    form.elements.name.setCustomValidity('Enter a trip name.');
+    form.elements.name.reportValidity();
+    return;
+  }
+  const suggestions = type === 'hospital' ? HOSPITAL : [...TRAVEL, ...AGES[age].items];
+  const trip = { id: id(), name: name.trim(), type, age, departure, returnDate, items: starter ? suggestions.map(itemFromGuide) : [], returning: null };
+  data.trips.unshift(trip);
+  navigateToTrip(trip);
+  notify('Trip created.');
+}
+
+function bindTripForm(form) {
+  bindSubmit(form, createTrip);
+  const update = () => {
+    const hospital = form.elements.type.value === 'hospital';
+    form.querySelector('[data-age]').hidden = hospital;
+    form.querySelector('[data-departure-label]').textContent = hospital ? 'Due date' : 'Departure date';
+  };
   form.elements.type.onchange = update;
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
   update();
   dateLimits(form);
+}
+
+function tripForm(template) {
+  bindTripForm(openForm('New trip', tripFields(template), createTrip, { label: 'Create trip' }));
 }
 
 function dateLimits(form) {
@@ -302,30 +566,54 @@ function dateLimits(form) {
 
 function datesForm(trip, startReturn = false) {
   const body = `${startReturn
-    ? '<p class="muted">Your return list starts with the items checked as packed. Tasks and items marked to stay behind are skipped. The departure checklist is saved for reference.</p>'
-    : `<label>${trip.type === 'hospital' ? 'Due date' : 'Departure date'}<input type="date" name="departure" value="${trip.departure}" required></label>`}
-    <label>Return date<input type="date" name="returnDate" min="${trip.departure}" value="${trip.returnDate}" ${startReturn || trip.returning ? 'required' : ''}></label>`;
-  const form = openForm(startReturn ? 'Start return checklist' : 'Edit trip dates', body, values => {
+    ? '<p class="muted">Choose when you’re heading home to open your return list.</p>'
+    : `<label>${trip.type === 'hospital' ? 'Due date' : 'Departure date'}<input type="date" name="departure" value="${escapeHtml(trip.departure)}" required></label>`}
+    <label>Return date<input type="date" name="returnDate" min="${escapeHtml(trip.departure)}" value="${escapeHtml(trip.returnDate)}" ${startReturn || trip.returning ? 'required' : ''}></label>`;
+  const form = openForm(startReturn ? 'Return list' : 'Edit trip dates', body, values => {
     trip.departure = values.get('departure') ?? trip.departure;
     trip.returnDate = values.get('returnDate');
     if (startReturn) {
-      trip.returning = trip.items.filter(item => item.packed && item.returnable && item.category !== TODO).map(item => ({ ...item, home: false }));
-      filter = 'all';
+      showReturnList(trip);
+      return;
     }
-    finish(startReturn ? 'Return checklist started.' : 'Dates saved.');
-  }, { label: startReturn ? 'Start checklist' : 'Save dates' });
+    finish('Dates saved.');
+  }, { label: startReturn ? 'Open return list' : 'Save dates' });
   dateLimits(form);
 }
 
-function itemForm(trip, itemId) {
+function refreshReturnItems(trip) {
+  if (!trip.returning) return;
+  const previous = new Map(trip.returning.map(item => [item.id, item]));
+  const excluded = new Set(trip.returnExcluded);
+  const packed = trip.items.filter(item => item.packed && item.returnable && item.category !== TODO && !excluded.has(item.id));
+  trip.returning = [
+    ...packed.map(item => {
+      const earlier = previous.get(item.id);
+      return earlier?.editedForReturn ? earlier : { ...item, home: earlier?.home ?? false };
+    }),
+    ...trip.returning.filter(item => item.returnOnly),
+  ];
+}
+
+function showReturnList(trip) {
+  trip.returning ??= [];
+  trip.returnExcluded ??= [];
+  refreshReturnItems(trip);
+  mode = 'back';
+  finish(null, 'mode-back');
+}
+
+function itemForm(trip, itemId, defaultCategory = BAG) {
   const returning = mode === 'back';
   const list = returning ? trip.returning : trip.items;
-  if (!list || (!returning && trip.returning)) return;
+  if (!list) return;
   const item = list.find(entry => entry.id === itemId);
   const groups = returning ? { baby: categories.baby, parent: categories.parent } : categories;
   const body = `<label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
-    <div class="columns"><label>Category<select name="category">${selectOptions(groups, item?.category ?? filter)}</select></label>
-      <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${item?.quantity ?? 1}" required></label></div>
+    <div class="columns"><label>Category<select name="category">${selectOptions(groups, item?.category ?? defaultCategory)}</select></label>
+      <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${escapeHtml(item?.quantity ?? 1)}" required></label></div>
+    <label><span>Heading <small>(optional)</small></span><input name="heading" list="existing-headings" maxlength="60" placeholder="e.g. Feeding or Sleep" value="${escapeHtml(item?.heading)}"></label>
+    <datalist id="existing-headings"></datalist>
     ${returning ? '' : `<label>When to pack<select name="timing">${selectOptions(timings, item?.timing ?? EARLY)}</select></label>`}
     <label>Note <small>Optional</small><input name="note" maxlength="230" value="${escapeHtml(item?.note)}"></label>
     ${returning ? '' : `<label class="check" data-returnable><input type="checkbox" name="returnable" ${(item?.returnable ?? true) ? 'checked' : ''}> Include on the return checklist if packed</label>`}`;
@@ -338,20 +626,36 @@ function itemForm(trip, itemId) {
     }
     const category = values.get('category');
     const entry = item ?? { id: id(), packed: false, home: false };
-    Object.assign(entry, { name, category, quantity: Number(values.get('quantity')), timing: values.get('timing') ?? DAY, note: values.get('note').trim(), returnable: category !== TODO && values.has('returnable') });
+    const typedHeading = values.get('heading').trim();
+    const heading = list.find(other => other.category === category && other.heading?.toLowerCase() === typedHeading.toLowerCase())?.heading ?? typedHeading;
+    Object.assign(entry, { name, category, heading, quantity: Number(values.get('quantity')), timing: values.get('timing') ?? DAY, note: values.get('note').trim() });
+    if (returning) {
+      entry.editedForReturn = true;
+      entry.returnOnly = !trip.items.some(outbound => outbound.id === entry.id);
+    } else {
+      entry.returnable = category !== TODO && values.has('returnable');
+    }
     if (!item) list.push(entry);
-    if (filter !== 'all') filter = category;
+    if (!returning) refreshReturnItems(trip);
     finish(item ? 'Item saved.' : 'Item added.', `item-${entry.id}`);
   }, { label: item ? 'Save item' : 'Add to checklist', remove: item && (() => {
+    if (returning && !item.returnOnly) {
+      trip.returnExcluded ??= [];
+      trip.returnExcluded.push(item.id);
+    }
     list.splice(list.indexOf(item), 1);
+    if (!returning) refreshReturnItems(trip);
     finish('Item removed.');
   }) });
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
-  if (!returning) {
-    const update = () => { form.querySelector('[data-returnable]').hidden = form.elements.category.value === TODO; };
-    form.elements.category.onchange = update;
-    update();
-  }
+  const update = () => {
+    const category = form.elements.category.value;
+    const headings = new Set(list.filter(entry => entry.category === category && entry.heading).map(entry => entry.heading));
+    form.querySelector('datalist').innerHTML = [...headings].map(heading => `<option value="${escapeHtml(heading)}"></option>`).join('');
+    if (!returning) form.querySelector('[data-returnable]').hidden = category === TODO;
+  };
+  form.elements.category.onchange = update;
+  update();
 }
 
 function finish(message, focus) {
@@ -365,7 +669,7 @@ function navigateToTrip(trip) {
   data.active = trip.id;
   page = 'packing';
   mode = trip.returning ? 'back' : 'out';
-  filter = 'all';
+  refreshReturnItems(trip);
   finish();
   window.scrollTo(0, 0);
 }
@@ -382,15 +686,13 @@ app.addEventListener('click', event => {
     window.scrollTo(0, 0);
   }
   if (next.mode) {
-    mode = next.mode;
-    filter = 'all';
-    render();
-    app.querySelector(`[data-mode="${mode}"]`).focus({ preventScroll: true });
-  }
-  if (next.filter) {
-    filter = next.filter;
-    render();
-    app.querySelector(`[data-filter="${filter}"]`).focus({ preventScroll: true });
+    if (next.mode === 'back') {
+      if (trip.returnDate) showReturnList(trip);
+      else datesForm(trip, true);
+    } else {
+      mode = 'out';
+      render('mode-out');
+    }
   }
   if (next.guide) {
     guide = next.guide;
@@ -402,11 +704,51 @@ app.addEventListener('click', event => {
   if (next.action === 'new') tripForm();
   if (next.action === 'guide-new') tripForm(guide);
   if (next.action === 'dates') datesForm(trip);
-  if (next.action === 'start-return') datesForm(trip, true);
-  if (next.action === 'add') itemForm(trip);
+  if (next.action === 'add') itemForm(trip, undefined, next.category);
   if (next.action === 'notifications') {
     if (device.remindersEnabled()) notify('Phone reminders are on.');
     else device.enableReminders();
+  }
+  if (next.action === 'create-family') accountAction(async () => {
+    await cloud.create();
+    await connectFamily();
+  }, button);
+  if (next.action === 'join') accountAction(() => joinFamily(inviteCode), button);
+  if (next.action === 'logout') accountAction(async () => {
+    try { await cloud.logout(); }
+    finally { leaveShared(); }
+  }, button);
+  if (next.action === 'resend') accountAction(async () => {
+    await cloud.resend(pendingPhone);
+    accountMessage = 'A new confirmation code was sent.';
+  }, button);
+  if (next.action === 'switch-phone') {
+    pendingPhone = '';
+    render();
+  }
+  if (next.action === 'share-invite') {
+    const text = 'Join my family on Little Luggage';
+    if (device) device.shareInvite(inviteLink);
+    else if (navigator.share) navigator.share({ title: text, url: inviteLink }).catch(() => {});
+    else accountAction(async () => {
+      await navigator.clipboard.writeText(inviteLink);
+      accountMessage = 'Invite link copied.';
+    }, button);
+  }
+  if (next.action === 'download') accountAction(async () => {
+    try { downloadLink = await cloud.download(membership.family_id); }
+    catch (error) {
+      if (error.status === 404 || error.status === 400) throw new Error('The APK hasn’t been added to this family yet.');
+      throw error;
+    }
+  }, button);
+  if (next.action === 'import-trips') {
+    for (const local of load().trips) {
+      if (local.sample || data.trips.some(trip => trip.id === local.id)) continue;
+      if (!/^[0-9a-f-]{36}$/.test(local.id)) local.id = id();
+      data.trips.push(local);
+    }
+    finish('Copied to your family.');
   }
   if (next.action === 'guide-add') {
     const suggestions = guide === 'hospital' ? HOSPITAL : [...TRAVEL, ...AGES[guide].items];
@@ -423,17 +765,29 @@ app.addEventListener('change', event => {
   if (!itemId) return;
   const trip = currentTrip();
   const returning = mode === 'back';
-  if (!returning && trip.returning) return;
   const item = (returning ? trip.returning : trip.items).find(entry => entry.id === itemId);
   item[returning ? 'home' : 'packed'] = event.target.checked;
+  if (!returning) refreshReturnItems(trip);
   finish(null, event.target.id);
 });
 
 window.addEventListener('storage', event => {
-  if (event.key !== localKey || editor.open) return;
+  if (sharedKey || event.key !== localKey || editor.open) return;
   data = load();
   render();
 });
 
-save();
+if (cloud.user()) {
+  connectFamily().catch(error => {
+    leaveShared();
+    accountMessage = error.message;
+  }).finally(() => {
+    accountReady = true;
+    render();
+  });
+} else accountReady = true;
+window.addEventListener('online', syncShared);
+setInterval(() => {
+  if (!document.hidden) syncShared();
+}, 6000);
 render();
