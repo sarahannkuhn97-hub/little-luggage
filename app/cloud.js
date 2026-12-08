@@ -4,7 +4,7 @@ const cloud = (() => {
   const origin = 'https://nwzjnghywwotikmbtcma.supabase.co';
   const key = 'sb_publishable_MZkDfIiAj9mepp5z3fMiJQ_LoLmI_9w';
   const landing = 'https://sarahannkuhn97-hub.github.io/little-luggage/app/';
-  const publicApk = 'https://github.com/sarahannkuhn97-hub/little-luggage/releases/download/v0.6.0/Little-Luggage.apk';
+  const publicApk = 'https://github.com/sarahannkuhn97-hub/little-luggage/releases/download/v0.7.0/Little-Luggage.apk';
   const sessionKey = 'little-luggage-auth';
   let session;
   let refreshing;

@@ -33,7 +33,7 @@ $assets = Join-Path $root 'app'
 if ($Public) {
     $publicAssets = Join-Path $work 'public-assets'
     New-Item -ItemType Directory -Path $publicAssets | Out-Null
-    foreach ($file in @('index.html', 'style.css', 'guides.js', 'packing.js', 'cloud.js', 'suitcase.webp')) {
+    foreach ($file in @('index.html', 'style.css', 'guides.js', 'packing.js', 'quick-add.js', 'cloud.js', 'suitcase.webp')) {
         Copy-Item -LiteralPath (Join-Path $assets $file) -Destination $publicAssets
     }
     $assets = $publicAssets

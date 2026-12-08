@@ -391,7 +391,7 @@ function guidesPage(trip) {
 function websiteDownload() {
   const link = (url, text, primary = false) => `<a class="button ${primary ? 'primary' : ''}" href="${escapeHtml(url)}" referrerpolicy="no-referrer">${icon('download')} ${text}</a>`;
   let options = link(cloud.publicApk, 'Download Android APK', true);
-  let description = 'Install Little Luggage on your Android phone.';
+  let description = 'The APK saves to your browser’s Downloads folder. Open it on your Android phone to install.';
   if (ticketDownload) {
     options = link(ticketDownload, 'Download family photo APK', true) + link(cloud.publicApk, 'Standard APK');
     description = 'Your private link downloads the build with the family photo icon.';
@@ -520,6 +520,7 @@ app.addEventListener('submit', event => {
   }, event.submitter);
 });
 function openForm(title, body, submit, options = {}) {
+  editor.classList.remove('quick-add-dialog');
   editor.innerHTML = `<form><h2 id="dialog-title">${title}</h2>${body}<div class="actions">
     ${options.remove ? '<button type="button" class="button danger" data-remove>Delete item</button>' : ''}
     <button type="button" class="button" data-close>Cancel</button><button class="button primary" type="submit">${options.label ?? 'Save'}</button></div></form>`;
@@ -564,6 +565,10 @@ function createTrip(values, form) {
   data.trips.unshift(trip);
   navigateToTrip(trip);
   notify('Trip created.');
+  if (sharedNoteDraft) {
+    openQuickAdd(trip, undefined, sharedNoteDraft);
+    sharedNoteDraft = '';
+  }
 }
 
 function bindTripForm(form) {
@@ -731,7 +736,7 @@ app.addEventListener('click', event => {
   if (next.action === 'new') tripForm();
   if (next.action === 'guide-new') tripForm(guide);
   if (next.action === 'dates') datesForm(trip);
-  if (next.action === 'add') itemForm(trip, undefined, next.category);
+  if (next.action === 'add') openQuickAdd(trip, next.category);
   if (next.action === 'notifications') {
     if (device.remindersEnabled()) notify('Phone reminders are on.');
     else device.enableReminders();

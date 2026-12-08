@@ -8,6 +8,8 @@ An Android-first baby and family packing planner. Open [the browser preview](app
 2. Check items off in the **Baby**, **For you** and **To do** sections on one scrolling page. When adding an item, use **Heading** to group it with things like feeding or sleep.
 3. Select **Return list**. If you skipped the return date, the app asks for it here. The return list pulls in the things you checked off and marked to come home. It has its own checkboxes, and you can add things you picked up or remove anything you used up.
 
+Use **Add item** to tick several items from a searchable catalogue. **Paste or speak** accepts a copied note, a text file or dictation, then gives you an editable review before adding anything. On Android, you can also share plain text from Notes to Little Luggage. Voice input uses your device’s or browser’s speech service; the note is added to a trip only when you confirm.
+
 Travel items can be scheduled for three days before departure, the evening before, or the day you leave. Hospital bag planning starts three weeks before the due date. On Android, allow **Phone reminders** from the packing schedule for system notifications. The default times are 08:00 for pack-ahead, departure and return reminders, and 18:00 for the night-before reminder, in the device’s local time. Android can delay delivery.
 
 ## Build on Windows

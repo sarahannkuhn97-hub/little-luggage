@@ -117,6 +117,38 @@ progress::-moz-progress-bar { background: #149d9c; }
 .sources li { padding: 4px 0; }
 dialog { border: 1px solid var(--line); background: var(--white); color: var(--ink); width: min(490px, calc(100% - 25px)); max-height: calc(100% - 25px); padding: 22px; border-radius: 21px; box-shadow: 0 16px 65px #262d2037; }
 dialog::backdrop { background: #282e235c; }
+.quick-add-dialog[open] { display: flex; flex-direction: column; width: min(590px, calc(100% - 24px)); max-height: min(760px, calc(100% - 24px)); padding: 0; overflow: hidden; }
+.quick-head { padding: 16px 16px 0; }
+.quick-head .card-header { margin: 0 0 8px; }
+.quick-head h2 { font-size: clamp(1.65rem, 6vw, 2rem); }
+.quick-head .icon-button { font-size: 1.4rem; }
+.quick-body { min-height: 0; overflow: auto; padding: 0 16px 12px; }
+.quick-label { display: grid; gap: 5px; font-weight: 650; margin-bottom: 8px; }
+.quick-label input, .quick-label textarea, .review-row input:not([type=checkbox]), .review-row select { box-sizing: border-box; min-width: 0; width: 100%; padding: 8px; border: 1px solid #9ebfbd; border-radius: 9px; background: white; font: inherit; color: var(--ink); }
+.quick-label input, .review-row input:not([type=checkbox]), .review-row select { min-height: 42px; }
+.quick-label textarea { resize: vertical; min-height: 100px; font-weight: 400; }
+.quick-filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.quick-filters .button { padding-inline: 10px; }
+.quick-filters [aria-pressed=true] { color: white; background: var(--teal); border-color: var(--teal); }
+.quick-group { margin: 12px 0; }
+.quick-group h3 { margin: 0; padding: 7px 9px; background: var(--tint); border-radius: 8px; font-size: 1rem; }
+.quick-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.quick-option input, .review-row input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--teal); }
+.quick-option:has(input:disabled) { color: var(--muted); cursor: default; }
+.quick-option small { color: var(--muted); }
+.quick-file { position: relative; }
+.quick-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.quick-file:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
+.quick-review { display: grid; gap: 10px; margin-top: 12px; }
+.review-row { display: grid; align-items: start; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.review-row input[type=checkbox] { margin: 11px 0 0; }
+.review-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 6px; }
+.review-fields label { display: flex; align-items: center; gap: 6px; }
+.review-fields label input { width: 68px !important; }
+.quick-message { margin: 0; padding: 0 16px 8px; }
+.quick-message:empty { display: none; }
+.quick-footer { padding: 12px 16px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; border-top: 1px solid var(--line); }
+.quick-footer .button { flex: 1; }
 form { display: grid; gap: 12px; }
 form label { display: grid; gap: 4px; font-weight: 650; min-width: 0; }
 form input:not([type=checkbox]), form select { width: 100%; min-width: 0; min-height: 45px; border-radius: 9px; border: 1px solid #9ebfbd; padding: 7px 10px; background: white; }
