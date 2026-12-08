@@ -139,6 +139,48 @@ const NOTE_LIMIT = 12000;
 let quickAddState;
 let sharedNoteDraft = '';
 
+function openHeadingAdd(trip, category, heading) {
+  const returning = mode === 'back';
+  const form = openForm(`Add items under ${escapeHtml(heading)}`, `
+    <label for="heading-items">Item names</label>
+    <p id="heading-items-help" class="muted">Use a new line or comma between items.</p>
+    <textarea id="heading-items" name="headingItems" aria-describedby="heading-items-help"
+      rows="5" maxlength="${NOTE_LIMIT}" required placeholder="Camp cot&#10;Mattress&#10;Sheets"></textarea>`,
+  (values, form) => {
+    const field = form.elements.headingItems;
+    const latest = data.trips.find(entry => entry.id === trip.id);
+    const list = returning ? latest?.returning : latest?.items;
+    if (!list) {
+      field.setCustomValidity('This checklist is unavailable. Close this form and open the trip again.');
+      field.reportValidity();
+      return;
+    }
+    const entries = values.get('headingItems').split(/[\r\n,]+/)
+      .map(name => name.trim()).filter(Boolean).map(packingQuantity);
+    if (!entries.length || entries.some(([name]) => name.length > 100)) {
+      field.setCustomValidity(entries.length ? 'Keep each item name to 100 characters or fewer.' : 'Enter at least one item name.');
+      field.reportValidity();
+      return;
+    }
+    const items = entries.map(([name, quantity]) => {
+      const suggestion = lookupPacking(name, category);
+      const match = suggestion?.category === category ? suggestion : null;
+      return {
+        id: id(), name, heading, category, quantity: Math.max(1, quantity ?? 1),
+        timing: match?.timing ?? EARLY, note: '', packed: false, home: false,
+        returnable: category !== TODO && (match?.returnable ?? true),
+        ...(returning ? { returnOnly: true } : {}),
+      };
+    });
+    list.push(...items);
+    if (!returning) refreshReturnItems(latest);
+    const firstItem = 'item-' + items[0].id;
+    finish(`${items.length} ${items.length === 1 ? 'item' : 'items'} added under ${heading}.`, firstItem);
+    document.getElementById(firstItem)?.scrollIntoView({ block: 'nearest' });
+  }, { label: 'Add items' });
+  form.elements.headingItems.oninput = event => event.target.setCustomValidity('');
+}
+
 function openQuickAdd(trip, category, notes = '') {
   if (editor.open) editor.close();
   quickAddState = {

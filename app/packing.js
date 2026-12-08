@@ -386,7 +386,11 @@ function checklist(trip) {
     return `<section class="check-group" aria-labelledby="group-${category}">
       <div class="group-header"><h3 id="group-${category}">${title}</h3>
       <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
-      ${[...headings.values()].map(({ label, entries }) => `<h4 class="subheading">${escapeHtml(label)}</h4>${items(entries)}`).join('')}
+      ${[...headings.values()].map(({ label, entries }) => `<div class="subheading-row">
+      <h4 class="subheading">${escapeHtml(label)}</h4>
+      <button type="button" class="icon-button heading-add" data-action="add-under-heading"
+        data-category="${category}" data-heading="${escapeHtml(label)}"
+        aria-label="Add items under ${escapeHtml(label)} in ${title}">${icon('plus')}</button></div>${items(entries)}`).join('')}
       ${headings.size ? '' : '<p class="empty">No items yet.</p>'}
     </section>`;
   }).join('');
@@ -945,6 +949,7 @@ app.addEventListener('click', event => {
   if (next.action === 'guide-new') tripForm(guide);
   if (next.action === 'dates') datesForm(trip);
   if (next.action === 'add') openQuickAdd(trip, next.category);
+  if (next.action === 'add-under-heading') openHeadingAdd(trip, next.category, next.heading);
   if (next.action === 'notifications') {
     if (device.remindersEnabled()) notify('Phone reminders are on.');
     else device.enableReminders();
