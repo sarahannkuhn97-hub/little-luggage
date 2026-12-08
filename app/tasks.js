@@ -12,9 +12,13 @@ const completingTasks = new Set();
 let assigneeDirectory;
 let assigneeRequest;
 
+function canManageTasks(access = membership) {
+  return access?.role === 'owner' || access?.task_access === true;
+}
+
 function taskAccount() {
   const account = cloud.user();
-  return account && membership ? `${account}/${membership.family_id}` : null;
+  return account && membership ? `${account}/${membership.family_id}/${membership.role}/${canManageTasks()}` : null;
 }
 
 function resetTasks() {
@@ -28,15 +32,29 @@ function resetTasks() {
   assigneeRequest = null;
 }
 
-function taskAssignees(refresh = false) {
+function knownFamilyPeople() {
+  return assigneeDirectory?.account === taskAccount() ? assigneeDirectory?.people ?? [] : [];
+}
+
+function familyPersonName(person) {
+  return person?.display_name || person?.email || 'Family member';
+}
+
+function familyPeople(refresh = false) {
   const account = taskAccount();
-  if (!account || membership.role !== 'owner') return Promise.resolve([]);
+  if (!account || !canManageTasks()) return Promise.resolve([]);
   if (assigneeRequest?.account === account) return assigneeRequest.promise;
-  if (!refresh && assigneeDirectory?.account === account) return Promise.resolve(assigneeDirectory.people);
-  const promise = cloud.taskAssignees().then(people => {
+  if (!refresh && assigneeDirectory?.account === account && Date.now() - assigneeDirectory.fetchedAt < 30000) {
+    return Promise.resolve(assigneeDirectory.people);
+  }
+  const promise = cloud.familyPeople().then(people => {
     if (account === taskAccount()) {
-      assigneeDirectory = { account, people };
-      refreshChecklistTaskRows();
+      const changed = JSON.stringify(knownFamilyPeople()) !== JSON.stringify(people);
+      assigneeDirectory = { account, people, fetchedAt: Date.now() };
+      if (changed) {
+        refreshTaskView();
+        renderFamilyPeople();
+      }
     }
     return people;
   }).finally(() => {
@@ -48,8 +66,8 @@ function taskAssignees(refresh = false) {
 
 function assigneeLabel(user) {
   if (user === cloud.user()) return 'Assigned to you';
-  const person = assigneeDirectory?.account === taskAccount() && assigneeDirectory.people.find(person => person.user_id === user);
-  return person ? `Assigned to ${person.email}` : 'Assigned to family';
+  const person = knownFamilyPeople().find(person => person.user_id === user);
+  return person ? `Assigned to ${familyPersonName(person)}` : 'Assigned to family';
 }
 
 function checklistTaskItem(trip, item) {
@@ -72,7 +90,7 @@ function refreshChecklistTaskRows() {
 }
 
 function todoAssignmentField() {
-  if (membership?.role !== 'owner') return '';
+  if (!canManageTasks()) return '';
   return `<div class="todo-assignment" data-todo-assignment hidden>
     <label for="todo-assignee">Assign to</label>
     <select name="assignedTo" id="todo-assignee" disabled><option value="">Unassigned</option></select>
@@ -90,9 +108,10 @@ function showTodoAssignment(container, visible) {
   const status = field.querySelector('[data-assignee-status]');
   field.dataset.loaded = 'loading';
   status.textContent = 'Loading family members…';
-  taskAssignees(true).then(people => {
+  familyPeople(true).then(family => {
     if (!field.isConnected || account !== taskAccount()) return;
-    for (const person of people) select.add(new Option(person.email, person.user_id));
+    const people = family.filter(person => person.user_id !== cloud.user());
+    for (const person of people) select.add(new Option(familyPersonName(person), person.user_id));
     field.dataset.loaded = people.length ? 'ready' : 'empty';
     select.disabled = field.hidden || !people.length;
     status.textContent = people.length ? '' : 'Invite a family member from Family so you can assign them a to-do.';
@@ -121,8 +140,8 @@ function syncTasks() {
     tasksLoaded = true;
     tasksError = '';
     if (changed) refreshTaskView();
-    if (changed && rows.length && membership?.role === 'owner' && assigneeDirectory?.account !== account) {
-      taskAssignees().catch(() => {});
+    if (canManageTasks() && (changed || page === 'family' || page === 'tasks')) {
+      familyPeople().catch(() => {});
     }
   }).catch(() => {
     if (tasksRequest !== request || account !== taskAccount() || tasksError) return;
@@ -181,15 +200,25 @@ function openTaskFromNotification(hash) {
 function taskList() {
   if (!accountReady) return '<p class="muted">Loading your family…</p>';
   if (!membership) return '<p>Sign in and join a family to share trip tasks.</p><button class="button" data-page="family">Open Family</button>';
-  const own = tripTasks.filter(task => task.assigned_to === cloud.user());
-  const sent = tripTasks.filter(task => task.created_by === cloud.user());
-  const heading = (label, rows, editable) => `<section class="task-group"><h2>${label}</h2>
+  const user = cloud.user();
+  const grouped = new Map([[user, []]]);
+  if (canManageTasks()) {
+    for (const person of knownFamilyPeople()) if (person.user_id !== user) grouped.set(person.user_id, []);
+  }
+  for (const task of tripTasks) {
+    if (task.assigned_to !== user && !canManageTasks()) continue;
+    if (!grouped.has(task.assigned_to)) grouped.set(task.assigned_to, []);
+    grouped.get(task.assigned_to).push(task);
+  }
+  const heading = (label, rows, editable) => `<section class="task-group"><h2>${escapeHtml(label)}</h2>
     ${rows.length ? `<ul>${rows.map(task => taskRow(task, editable)).join('')}</ul>` : '<p class="muted">No tasks here yet.</p>'}</section>`;
   const unavailable = linkedTask && tasksLoaded && !tripTasks.some(task => task.id === linkedTask);
   return `${tasksError ? `<p role="status">${tasksError}</p>` : ''}
     ${unavailable ? '<p role="status">This task is no longer available to this account.</p>' : ''}
-    ${tasksLoaded ? heading('Assigned to you', own, true) +
-      (membership.role === 'owner' ? heading('Assigned by you', sent, false) : '') :
+    ${tasksLoaded ? [...grouped].map(([personId, rows]) => {
+      const person = knownFamilyPeople().find(person => person.user_id === personId);
+      return heading(personId === user ? 'Your tasks' : `Tasks for ${familyPersonName(person)}`, rows, personId === user);
+    }).join('') :
       tasksError ? '' : '<p class="muted">Loading your tasks…</p>'}`;
 }
 
@@ -204,16 +233,16 @@ function taskRow(task, editable) {
 
 function tasksPage() {
   return `<section class="card task-card"><div class="task-header"><h1>Trip tasks</h1>
-    ${membership?.role === 'owner' ? '<button class="button primary" data-action="assign-tasks">Assign tasks</button>' : ''}
+    ${canManageTasks() ? '<button class="button primary" data-action="assign-tasks">Assign tasks</button>' : ''}
     </div>${window.LittleLuggagePush?.controls() ?? ''}<div id="trip-task-list">${taskList()}</div></section>`;
 }
 
 async function assignTasksForm(button) {
   const account = taskAccount();
-  if (membership?.role !== 'owner') return;
+  if (!canManageTasks()) return;
   button.disabled = true;
   try {
-    const partners = await taskAssignees(true);
+    const partners = (await familyPeople(true)).filter(person => person.user_id !== cloud.user());
     if (!button.isConnected || account !== taskAccount() || editor.open) return;
     if (!partners.length) {
       notify('Invite your partner from Family first. They can receive tasks once they join.');
@@ -226,12 +255,12 @@ async function assignTasksForm(button) {
     }
     const selected = trips.find(trip => trip.id === data.active) ?? trips[0];
     const options = entries => entries.map(([value, label]) =>
-      `<option value="${value}" ${value === selected.id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+        `<option value="${escapeHtml(value)}" ${value === selected.id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
     let batch;
     let signature;
     const form = openForm('Assign trip tasks', `
       <label>Trip<select name="trip">${options(trips.map(trip => [trip.id, trip.name]))}</select></label>
-      <label>Assign to<select name="partner">${options(partners.map(partner => [partner.user_id, partner.email]))}</select></label>
+      <label>Assign to<select name="partner">${options(partners.map(partner => [partner.user_id, familyPersonName(partner)]))}</select></label>
       <label>Due date<input type="date" name="due" value="${escapeHtml(selected.departure)}"></label>
       <label>Tasks <small class="muted">Enter one task per line.</small>
         <textarea name="titles" rows="4" maxlength="4000" placeholder="Fill up the car&#10;Check the car seat" required></textarea></label>

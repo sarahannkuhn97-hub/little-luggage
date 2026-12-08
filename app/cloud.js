@@ -134,13 +134,22 @@ const cloud = (() => {
       try { if (session) await api('/auth/v1/logout?scope=local', { method: 'POST' }); }
       finally { storeSession(null); }
     },
-    membership: async () => (await api('/rest/v1/ll_members?select=family_id,role&limit=1'))[0] ?? null,
+    membership: async () => (await api('/rest/v1/ll_members?select=family_id,role,task_access&limit=1'))[0] ?? null,
     create: () => rpc('ll_create_family', {}),
-    invite: email => api('/functions/v1/family-invite', { method: 'POST', body: { email } }),
+    async invite(email, name, allowTasks) {
+      const link = await api('/functions/v1/family-invite', { method: 'POST', body: { email } });
+      if (name || allowTasks) {
+        await rpc('ll_set_invite_options', { invite_code: link.code, member_name: name, allow_tasks: allowTasks });
+      }
+      return link;
+    },
     join: code => rpc('ll_join', { invite_code: code }),
     trips: family => api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),
     tasks: family => api(`${tasksPath}?family_id=eq.${family}&order=due_on.asc.nullslast,created_at.asc,id.asc`),
-    taskAssignees: () => rpc('ll_task_assignees', {}),
+    familyPeople: () => rpc('ll_family_people', {}),
+    editFamilyPerson: (id, name, allowTasks) => rpc('ll_edit_family_person', {
+      person_id: id, member_name: name, allow_tasks: allowTasks,
+    }),
     enablePush: (device, subscription) => rpc('ll_push_enable', {
       device, url: subscription.endpoint, public_key: subscription.keys.p256dh, secret: subscription.keys.auth,
     }),

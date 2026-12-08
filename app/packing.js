@@ -91,7 +91,6 @@ let guide = '1';
 let membership;
 let sharedKey;
 let syncWork;
-let membershipNeedsCheck = false;
 let baseline = new Map();
 let pending = {};
 let pendingEmail = '';
@@ -169,18 +168,23 @@ function syncShared() {
   const family = membership.family_id;
   const current = () => key === sharedKey;
   syncWork = (async () => {
-    if (membershipNeedsCheck) {
-      const access = await cloud.membership();
-      if (!current()) return;
-      if (access?.family_id !== family) {
-        localStorage.removeItem(cachedMembershipKey(cloud.user()));
-        leaveShared();
-        render();
-        notify('Shared access has changed. Open Family to check your account.');
-        return;
-      }
-      membership = access;
-      membershipNeedsCheck = false;
+    const access = await cloud.membership();
+    if (!current()) return;
+    if (access?.family_id !== family) {
+      localStorage.removeItem(cachedMembershipKey(cloud.user()));
+      leaveShared();
+      render();
+      notify('Shared access has changed. Open Family to check your account.');
+      return;
+    }
+    const permissionsChanged = membership.role !== access.role || canManageTasks() !== canManageTasks(access);
+    membership = access;
+    if (permissionsChanged) {
+      localStorage.setItem(cachedMembershipKey(cloud.user()), JSON.stringify(access));
+      resetTasks();
+      if (!editor.open) render(document.activeElement?.id);
+      else refreshTaskView();
+      syncTasks();
     }
     for (const [id, entry] of Object.entries(pending)) {
       if (!current()) return;
@@ -214,8 +218,7 @@ function syncShared() {
     }
   })().catch(error => {
     if (!current()) return;
-    membershipNeedsCheck = true;
-    if (!cloud.user() || error.status === 401 || error.status === 403) {
+    if (!cloud.user() || error.status === 401) {
       leaveShared();
       render();
     }
@@ -233,7 +236,6 @@ function leaveShared() {
   }
   membership = null;
   resetTasks();
-  membershipNeedsCheck = false;
   inviteLink = '';
   mode = 'out';
 }
@@ -263,7 +265,6 @@ async function connectFamily() {
   if (user !== cloud.user()) return;
   const previous = currentTrip()?.id;
   membership = nextMembership;
-  membershipNeedsCheck = !rows;
   sharedKey = `${localKey}-${user}-${membership.family_id}`;
   data = load(sharedKey);
   try { pending = JSON.parse(localStorage.getItem(sharedKey + '-pending')) ?? {}; } catch { pending = {}; }
@@ -341,7 +342,12 @@ function render(focus) {
     else art.addEventListener('error', useSuitcase, { once: true });
   }
   if (firstTrip) bindTripForm(app.querySelector('#first-trip'));
-  if (page === 'family') showAccountEmail();
+  if (page === 'family') {
+    showAccountEmail();
+    if (app.querySelector('[data-family-people]')) {
+      familyPeople().then(() => renderFamilyPeople()).catch(() => renderFamilyPeople('Couldn’t load family members. Try again when connected.'));
+    }
+  }
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   showLinkedTask();
 }
@@ -631,9 +637,13 @@ function familyPage() {
   } else {
     const canImport = load().trips.some(trip => !trip.sample && !data.trips.some(shared => shared.id === trip.id));
     body = `<h2>Your family</h2><p class="muted">Your trip lists are shared with your family.</p>
-      ${membership.role === 'owner' ? `<form class="list-foot" data-account="invite"><h3>Invite your partner</h3>${email}
+      ${membership.role === 'owner' ? `<section class="family-members"><h3>Family members</h3>
+        <div data-family-people><p class="muted">Loading family members…</p></div></section>
+        <form class="list-foot" data-account="invite"><h3>Invite a family member</h3>${email}
+        <label>Name <small>Optional</small><input name="memberName" maxlength="50" placeholder="e.g. Darren"></label>
+        ${familyTaskPermissionField()}
         <button class="button" type="submit">Create invite</button></form>` : ''}
-      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your partner. It’s valid for one hour.</p>
+      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your family member. It’s valid for one hour.</p>
         <button class="button primary list-foot" data-action="share-invite">Share invite</button>
         <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
       ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}`;
@@ -642,6 +652,49 @@ function familyPage() {
     ${body}
     ${accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
   </section>${installCard()}</div>`;
+}
+
+function familyTaskPermissionField(enabled = false) {
+  return `<label class="check"><input type="checkbox" name="taskAccess" ${enabled ? 'checked' : ''}> Can assign and view family tasks</label>`;
+}
+
+function renderFamilyPeople(error) {
+  const target = app.querySelector('[data-family-people]');
+  if (!target || membership?.role !== 'owner') return;
+  const people = knownFamilyPeople().filter(person => person.role === 'member');
+  target.innerHTML = people.length ? people.map(person => `
+    <div class="family-person"><div><strong>${escapeHtml(familyPersonName(person))}</strong>
+      ${person.display_name ? `<small>${escapeHtml(person.email)}</small>` : ''}
+      <small>${person.task_access ? 'Can assign and view family tasks' : 'Can view and complete their own tasks'}</small></div>
+      <button type="button" class="button" data-edit-person="${escapeHtml(person.user_id)}"
+        aria-label="Permissions for ${escapeHtml(familyPersonName(person))}">Permissions</button></div>`).join('')
+    : `<p class="muted">${escapeHtml(error || 'Invited family members appear here once they join.')}</p>`;
+}
+
+function editFamilyPerson(personId) {
+  if (membership?.role !== 'owner') return;
+  const person = knownFamilyPeople().find(entry => entry.user_id === personId && entry.role === 'member');
+  if (!person) return;
+  openForm('Family member permissions', `<p>${escapeHtml(person.email)}</p>
+    <label>Name <small>Optional</small><input name="memberName" maxlength="50" value="${escapeHtml(person.display_name)}"></label>
+    ${familyTaskPermissionField(person.task_access)}
+    <p class="task-form-message" role="status" hidden></p>`, async (values, form) => {
+    const button = form.querySelector('[type=submit]');
+    const error = form.querySelector('[role=status]');
+    button.disabled = true;
+    error.hidden = true;
+    try {
+      await cloud.editFamilyPerson(personId, values.get('memberName').trim(), values.has('taskAccess'));
+      await familyPeople(true).catch(() => {});
+      if (editor.open && editor.contains(form)) editor.close();
+      notify('Family member permissions saved.');
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally {
+      button.disabled = false;
+    }
+  }, { label: 'Save permissions' });
 }
 
 function normalizeInvite(value) {
@@ -704,7 +757,7 @@ app.addEventListener('submit', event => {
         await joinFamily(inviteCode);
         break;
       case 'invite': {
-        const link = await cloud.invite(accountEmail(values.get('email')));
+        const link = await cloud.invite(accountEmail(values.get('email')), values.get('memberName').trim(), values.has('taskAccess'));
         inviteLink = cloud.landing + '#' + new URLSearchParams({ join: link.code, ...(link.activation ? { invite: link.activation } : {}) });
         break;
       }
@@ -1051,6 +1104,7 @@ app.addEventListener('click', event => {
     app.querySelector(`.nav [data-page="${page}"]`).focus({ preventScroll: true });
     window.scrollTo(0, 0);
     if (page === 'tasks') syncTasks();
+    if (page === 'family' && membership?.role === 'owner') familyPeople(true).catch(() => {});
   }
   if (next.mode) {
     if (next.mode === 'back') {
@@ -1068,6 +1122,7 @@ app.addEventListener('click', event => {
   }
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
   if (next.edit) itemForm(trip, next.edit, BAG, page === 'packing' && mode === 'back');
+  if (next.editPerson) editFamilyPerson(next.editPerson);
   if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(trip, next.editShopping);
   if (next.action === 'new') tripForm();
   if (next.action === 'save-checklist') saveChecklistForm(trip);
@@ -1182,7 +1237,6 @@ if (cloud.user() || emailCallback) {
     render();
   });
 } else accountReady = true;
-window.addEventListener('offline', () => { membershipNeedsCheck = true; });
 navigator.serviceWorker?.addEventListener('message', event => {
   if (event.data?.type === 'OPEN_TRIP_TASK' && typeof event.data.hash === 'string') {
     openTaskFromNotification(event.data.hash);
