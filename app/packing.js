@@ -2,6 +2,7 @@
 
 const ICONS = {
   bag: '<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M8 10v8m8-8v8"/>',
+  basket: '<path d="M3 10h18l-2 9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2l-2-9Zm4 0 4-7m6 7-4-7M9 14v3m6-3v3"/>',
   book: '<path d="M12 7c-3-3-6-3-10-2v14c4-1 7-1 10 2 3-3 6-3 10-2V5c-4-1-7-1-10 2zm0 0v14"/>',
   people: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-16a3 3 0 0 1 0 6m1 4a4 4 0 0 1 3 4v2"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
@@ -82,7 +83,7 @@ function load(key = localKey) {
 }
 
 let data = load();
-let page = /^#(packing|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1)
+let page = /^#(packing|shopping|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1)
   : (location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
 if (linkedTask) page = cloud.user() ? 'tasks' : 'family';
 let mode = data.trips.find(trip => trip.id === data.active)?.returning ? 'back' : 'out';
@@ -308,13 +309,14 @@ function heroArtwork() {
 function render(focus) {
   const openTasks = taskCount();
   const nav = [
-    ['packing', 'Packing', 'bag'], ['guides', 'Guides', 'book'], ['tasks', 'Tasks', 'tasks'], ['family', 'Family', 'people'],
+    ['packing', 'Packing', 'bag'], ['shopping', 'Shopping', 'basket'], ['guides', 'Guides', 'book'],
+    ['tasks', 'Tasks', 'tasks'], ['family', 'Family', 'people'],
   ].map(([key, label, symbol]) => `<button data-page="${key}" ${page === key ? 'aria-current="page"' : ''}
     ${key === 'tasks' && openTasks ? `aria-label="Tasks, ${openTasks} open"` : ''}>${icon(symbol)}${label}
     ${key === 'tasks' ? `<span id="task-badge" class="task-badge" aria-hidden="true" ${openTasks ? '' : 'hidden'}>${openTasks}</span>` : ''}</button>`).join('');
   const trip = currentTrip();
   const firstTrip = page === 'packing' && !trip;
-  const pages = { packing: () => packingPage(trip), guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage };
+  const pages = { packing: () => packingPage(trip), shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage };
   const body = pages[page]();
   app.innerHTML = `<div class="layout">
     <aside class="sidebar"><div class="brand">${pwa ? '<img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt="">' : `<div class="brand-mark">${icon('bag')}</div>`}<div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
@@ -409,7 +411,7 @@ function checklist(trip) {
     <button id="mode-out" data-mode="out" aria-pressed="${!returning}">Packing to go</button><button id="mode-back" data-mode="back" aria-pressed="${returning}">Return list</button>
   </div>
   <div class="card-header"><div><h2>${returning ? 'Return checklist' : 'Packing checklist'}</h2>
-    <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <span aria-hidden="true">·</span> <a href="#shopping-list">Shopping list</a>'}</small></div>
+    <small>${count} of ${list.length} checked <span aria-hidden="true">·</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <span aria-hidden="true">·</span> <button class="text-button" type="button" data-page="shopping">Shopping list</button>'}</small></div>
     <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
   <progress aria-label="Checklist progress" value="${count}" max="${list.length || 1}"></progress>
   ${!returning && (trip.items.length || trip.shopping?.length) && !trip.sample ? `<div class="checklist-save">
@@ -418,8 +420,22 @@ function checklist(trip) {
   </div>` : ''}
   ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
   ${sections}
-  ${returning ? '' : shoppingList(trip)}
   </section>`;
+}
+
+function shoppingTrip() {
+  const active = currentTrip();
+  return active && !active.sample ? active : data.trips.find(trip => !trip.sample);
+}
+
+function shoppingPage() {
+  const trip = shoppingTrip();
+  const body = trip ? `<div class="shopping-picker"><label for="shopping-trip">Trip</label>
+    <select id="shopping-trip" data-shopping-trip>
+      ${data.trips.filter(entry => !entry.sample).map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === trip.id ? 'selected' : ''}>
+        ${escapeHtml(entry.name)} · ${formatDate(entry.departure)}</option>`).join('')}
+    </select></div>${shoppingList(trip)}` : '<p>Create a trip to start its shopping list.</p>';
+  return `<h1 class="page-title">Shopping lists</h1><section class="card shopping-card subpage">${body}</section>`;
 }
 
 function shoppingList(trip) {
@@ -428,10 +444,10 @@ function shoppingList(trip) {
     ...(trip.shopping ?? []).map(item => [item, true]),
   ];
   const bought = entries.filter(([item]) => item.bought).length;
-  return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-labelledby="shopping-title">
-    <div class="group-header"><h3 id="shopping-title">Shopping list</h3>
-      <button class="icon-button" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')}</button></div>
-    ${entries.length ? `<p class="shopping-count muted">${bought} of ${entries.length} bought</p><ul class="items">
+  return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-label="Shopping list">
+    <div class="group-header"><p class="shopping-count">${entries.length ? `${bought} of ${entries.length} bought` : 'No items yet'}</p>
+      <button class="button shopping-add" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')} Add item</button></div>
+    ${entries.length ? `<ul class="items">
       ${entries.map(([item, standalone]) => {
         const itemId = escapeHtml(item.id);
         const name = escapeHtml(item.name);
@@ -868,8 +884,7 @@ function showReturnList(trip) {
   finish(null, 'mode-back');
 }
 
-function itemForm(trip, itemId, defaultCategory = BAG) {
-  const returning = mode === 'back';
+function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'back') {
   const list = returning ? trip.returning : trip.items;
   if (!list) return;
   const item = list.find(entry => entry.id === itemId);
@@ -923,7 +938,8 @@ function itemForm(trip, itemId, defaultCategory = BAG) {
     }
     if (!existing) currentList.push(entry);
     if (!returning) refreshReturnItems(latest);
-    finish(item ? 'Item saved.' : 'Item added.', `item-${entry.id}`);
+    const focus = page === 'shopping' ? (entry.needsBuying ? `shop-${entry.id}` : 'shopping-trip') : `item-${entry.id}`;
+    finish(item ? 'Item saved.' : 'Item added.', focus);
   }, { label: item ? 'Save item' : 'Add to checklist', remove: item && (() => {
     const latest = data.trips.find(entry => entry.id === trip.id);
     const currentList = returning ? latest?.returning : latest?.items;
@@ -989,19 +1005,19 @@ function selectPage(nextPage) {
   if (pwa && !inviteCode && !activation) history.replaceState(null, '', '#' + page);
 }
 
-function navigateToTrip(trip) {
+function navigateToTrip(trip, targetPage = 'packing') {
   data.active = trip.id;
-  selectPage('packing');
+  selectPage(targetPage);
   mode = trip.returning ? 'back' : 'out';
   refreshReturnItems(trip);
-  finish();
+  finish(null, targetPage === 'shopping' ? 'shopping-trip' : undefined);
   window.scrollTo(0, 0);
 }
 
 app.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const trip = currentTrip();
+  const trip = page === 'shopping' ? shoppingTrip() : currentTrip();
   const next = button.dataset;
   if (next.page) {
     selectPage(next.page);
@@ -1025,7 +1041,7 @@ app.addEventListener('click', event => {
     app.querySelector(`[data-guide="${guide}"]`).focus({ preventScroll: true });
   }
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
-  if (next.edit) itemForm(trip, next.edit);
+  if (next.edit) itemForm(trip, next.edit, BAG, page === 'packing' && mode === 'back');
   if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(trip, next.editShopping);
   if (next.action === 'new') tripForm();
   if (next.action === 'save-checklist') saveChecklistForm(trip);
@@ -1096,9 +1112,14 @@ app.addEventListener('click', event => {
 
 app.addEventListener('change', event => {
   if (event.target.dataset.taskComplete) return completeTripTask(event.target);
+  if (event.target.hasAttribute('data-shopping-trip')) {
+    const selected = data.trips.find(trip => trip.id === event.target.value && !trip.sample);
+    if (selected) navigateToTrip(selected, 'shopping');
+    return;
+  }
   const { item: itemId, buyItem } = event.target.dataset;
   if (!itemId && !buyItem) return;
-  const trip = currentTrip();
+  const trip = buyItem ? shoppingTrip() : currentTrip();
   if (buyItem) {
     const item = trip.items.find(entry => entry.id === buyItem && entry.needsBuying)
       ?? trip.shopping?.find(entry => entry.id === buyItem);

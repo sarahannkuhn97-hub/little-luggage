@@ -19,6 +19,7 @@ button, input, select { font: inherit; color: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 a { color: var(--moss); text-underline-offset: 3px; }
+.text-button { border: none; background: transparent; color: var(--moss); padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--moss); outline-offset: 3px; }
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3, .brand-name { font-family: Georgia, serif; letter-spacing: -.035em; line-height: 1.1; }
@@ -84,7 +85,7 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, .51fr); gap: 22px; margin-top: 23px; align-items: start; }
 .stack { display: grid; gap: 16px; min-width: 0; }
 .card { background: var(--white); border: 1px solid var(--line); border-radius: 19px; padding: 19px; min-width: 0; }
-.card.checklist { --checklist-gutter: 19px; padding: var(--checklist-gutter); }
+.card.checklist, .card.shopping-card { --checklist-gutter: 19px; padding: var(--checklist-gutter); }
 .card-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 13px; }
 .card-header > div { min-width: 0; }
 .heading-icon { display: flex; gap: 9px; align-items: center; }
@@ -98,7 +99,11 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 [data-check-group="parent"] .group-header { background: #644b3e; }
 [data-check-group="todo"] .group-header { background: #795522; }
 [data-check-group="shopping"] .group-header { background: var(--ink); }
-.shopping-count { padding: 9px 0 4px; font-size: .85rem; }
+.shopping-count { font-weight: 650; }
+.shopping-add { background: transparent; color: inherit; border-color: #ffffff5c; }
+.shopping-add:hover { background: #ffffff26; }
+.shopping-add:focus-visible { outline-color: currentColor; }
+.shopping-picker { display: grid; gap: 4px; max-width: 390px; font-weight: 650; }
 .shopping-tag { flex: none; color: var(--ink); background: var(--honey); border-radius: 6px; padding: 2px 5px; font-size: .72rem; }
 .group-header h3 { font-family: Georgia, serif; font-size: 1.5rem; }
 .group-header .icon-button { color: inherit; }
@@ -193,7 +198,7 @@ dialog::backdrop { background: #282e235c; }
 form { display: grid; gap: 12px; }
 form label { display: grid; gap: 4px; font-weight: 650; min-width: 0; }
 .heading-field { display: grid; gap: 4px; }
-form input:not([type=checkbox]), form select { width: 100%; min-width: 0; min-height: 45px; border-radius: 9px; border: 1px solid var(--field-border); padding: 7px 10px; background: white; }
+form input:not([type=checkbox]), form select, .shopping-picker select { width: 100%; min-width: 0; min-height: 45px; border-radius: 9px; border: 1px solid var(--field-border); padding: 7px 10px; background: white; }
 form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; font-weight: 500; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 [data-account-email] { overflow-wrap: anywhere; }
@@ -214,7 +219,7 @@ form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; fo
   .layout { display: block; }
   .sidebar { position: static; height: auto; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
   .sidebar .device { display: none; }
-  .nav { position: fixed; z-index: 4; inset: auto 0 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+  .nav { position: fixed; z-index: 4; inset: auto 0 0; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
     min-height: var(--mobile-nav); padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: var(--white); border-top: 1px solid var(--line); }
   .nav button { flex-direction: column; justify-content: center; line-height: 1.2; padding: 5px 2px; min-height: 48px; font-size: .8rem; gap: 3px; }
   .task-badge { position: absolute; top: 2px; left: calc(50% + 7px); }
@@ -244,7 +249,7 @@ form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; fo
   #packing-schedule { order: -1; }
   .checklist h2 { font-size: 1.45rem; }
   .card { padding: 14px; }
-  .card.checklist { --checklist-gutter: 14px; }
+  .card.checklist, .card.shopping-card { --checklist-gutter: 14px; }
   .start form { padding: 15px; }
   .start .button { min-height: 48px; }
   .item .timing { display: none; }
