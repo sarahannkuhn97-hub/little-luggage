@@ -96,8 +96,9 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 .check-group:nth-of-type(2) .group-header { background: #eae0d0; }
 .check-group:nth-of-type(3) .group-header { background: var(--honey); }
 .group-header h3 { font-family: Georgia, serif; font-size: 1.4rem; }
-.subheading-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 6px; }
-.subheading { margin: 0; font-size: 1rem; color: var(--moss); overflow-wrap: anywhere; }
+.subheading-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 10px 0 2px;
+  padding: 3px 4px 3px 11px; border-inline-start: 3px solid var(--moss); border-radius: 8px; background: #f3ebdd; }
+.subheading { margin: 0; font-size: 1.25rem; font-weight: 750; line-height: 1.2; color: var(--moss); overflow-wrap: anywhere; }
 .heading-add { color: var(--moss); }
 .items { list-style: none; padding: 0; margin: 0; }
 .item { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-top: 1px solid var(--line); }
