@@ -43,8 +43,8 @@ function formatDate(iso, options = { day: 'numeric', month: 'short' }) {
   return new Date(`${iso}T12:00:00`).toLocaleDateString('en-ZA', options);
 }
 
-function itemFromGuide([name, category, timing, note = '', returnable = true]) {
-  return { id: id(), name, category, timing, note, quantity: 1, returnable: category !== TODO && returnable, packed: false };
+function itemFromGuide([name, category, timing, note = '', returnable = true, heading]) {
+  return { id: id(), name, category, heading, timing, note, quantity: 1, returnable: category !== TODO && returnable, packed: false };
 }
 
 function id() {
@@ -68,7 +68,7 @@ function load(key = localKey) {
         for (const entry of trip.returning) {
           const original = outbound.get(entry.id);
           entry.returnOnly = !original;
-          entry.editedForReturn = !original || ['name', 'category', 'quantity', 'note'].some(field => entry[field] !== original[field]);
+          entry.editedForReturn = !original || ['name', 'category', 'heading', 'quantity', 'note'].some(field => entry[field] !== original[field]);
         }
       }
       return saved;
@@ -377,16 +377,16 @@ function checklist(trip) {
   const sections = Object.entries(groups).map(([category, title]) => {
     const headings = new Map();
     for (const item of list.filter(entry => entry.category === category)) {
-      const key = item.heading || '';
-      if (!headings.has(key)) headings.set(key, []);
-      headings.get(key).push(item);
+      const label = packingHeading(item);
+      const key = label.toLowerCase();
+      if (!headings.has(key)) headings.set(key, { label, entries: [] });
+      headings.get(key).entries.push(item);
     }
     const items = entries => `<ul class="items">${entries.map(row).join('')}</ul>`;
     return `<section class="check-group" aria-labelledby="group-${category}">
       <div class="group-header"><h3 id="group-${category}">${title}</h3>
       <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
-      ${headings.has('') ? items(headings.get('')) : ''}
-      ${[...headings].filter(([heading]) => heading).map(([heading, entries]) => `<h4 class="subheading">${escapeHtml(heading)}</h4>${items(entries)}`).join('')}
+      ${[...headings.values()].map(({ label, entries }) => `<h4 class="subheading">${escapeHtml(label)}</h4>${items(entries)}`).join('')}
       ${headings.size ? '' : '<p class="empty">No items yet.</p>'}
     </section>`;
   }).join('');
@@ -701,12 +701,13 @@ function itemForm(trip, itemId, defaultCategory = BAG) {
   const body = `<label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
     <div class="columns"><label>Category<select name="category">${selectOptions(groups, item?.category ?? defaultCategory)}</select></label>
       <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${escapeHtml(item?.quantity ?? 1)}" required></label></div>
-    <label><span>Heading <small>(optional)</small></span><input name="heading" list="existing-headings" maxlength="60" placeholder="e.g. Feeding or Sleep" value="${escapeHtml(item?.heading)}"></label>
-    <datalist id="existing-headings"></datalist>
+    <div class="heading-field"><label for="item-heading">Heading</label><select name="heading" id="item-heading" required></select></div>
+    <label data-custom-heading hidden>New heading name<input name="customHeading" maxlength="60" placeholder="e.g. Swimming" disabled></label>
     ${returning ? '' : `<label>When to pack<select name="timing">${selectOptions(timings, item?.timing ?? EARLY)}</select></label>`}
     <label>Note <small>Optional</small><input name="note" maxlength="230" value="${escapeHtml(item?.note)}"></label>
     ${returning ? '' : `<label class="check" data-returnable><input type="checkbox" name="returnable" ${(item?.returnable ?? true) ? 'checked' : ''}> Include on the return checklist if packed</label>`}`;
-  const form = openForm(item ? 'Edit item' : 'Add item', body, (values, form) => {
+  let headingChoices = [];
+  const form = openForm(item ? 'Edit item' : 'Add new item', body, (values, form) => {
     const name = values.get('name').trim();
     if (!name) {
       form.elements.name.setCustomValidity('Enter an item name.');
@@ -714,9 +715,16 @@ function itemForm(trip, itemId, defaultCategory = BAG) {
       return;
     }
     const category = values.get('category');
+    const custom = values.get('heading') === 'new';
+    const typedHeading = custom ? values.get('customHeading').trim() : headingChoices[values.get('heading')];
+    if (!typedHeading) {
+      const field = custom ? form.elements.customHeading : form.elements.heading;
+      field.setCustomValidity(custom ? 'Enter a heading name.' : 'Choose a heading.');
+      field.reportValidity();
+      return;
+    }
     const entry = item ?? { id: id(), packed: false, home: false };
-    const typedHeading = values.get('heading').trim();
-    const heading = list.find(other => other.category === category && other.heading?.toLowerCase() === typedHeading.toLowerCase())?.heading ?? typedHeading;
+    const heading = headingChoices.find(label => label.toLowerCase() === typedHeading.toLowerCase()) ?? typedHeading;
     Object.assign(entry, { name, category, heading, quantity: Number(values.get('quantity')), timing: values.get('timing') ?? DAY, note: values.get('note').trim() });
     if (returning) {
       entry.editedForReturn = true;
@@ -737,14 +745,40 @@ function itemForm(trip, itemId, defaultCategory = BAG) {
     finish('Item removed.');
   }) });
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
-  const update = () => {
+  const headingSelect = form.elements.heading;
+  const customHeading = form.elements.customHeading;
+  const updateCustomHeading = () => {
+    const custom = headingSelect.value === 'new';
+    customHeading.closest('[data-custom-heading]').hidden = !custom;
+    customHeading.disabled = !custom;
+    customHeading.required = custom;
+    headingSelect.setCustomValidity('');
+    customHeading.setCustomValidity('');
+  };
+  const update = selected => {
     const category = form.elements.category.value;
-    const headings = new Set(list.filter(entry => entry.category === category && entry.heading).map(entry => entry.heading));
-    form.querySelector('datalist').innerHTML = [...headings].map(heading => `<option value="${escapeHtml(heading)}"></option>`).join('');
+    const options = [
+      ...QUICK_GROUPS.filter(([group]) => group === category).map(([, heading]) => heading),
+      ...GUIDE_HEADINGS[category].values(),
+      ...list.filter(entry => entry.category === category).map(packingHeading),
+    ];
+    headingChoices = [...new Map(options.map(label => [label.toLowerCase(), label])).values()];
+    headingSelect.innerHTML = '<option value="">Choose a heading</option>' +
+      headingChoices.map((label, index) => `<option value="${index}">${escapeHtml(label)}</option>`).join('') +
+      '<option value="new">+ Add new heading</option>';
+    const selectedIndex = headingChoices.findIndex(label => label.toLowerCase() === selected?.toLowerCase());
+    headingSelect.value = selectedIndex < 0 ? '' : String(selectedIndex);
+    customHeading.value = '';
+    updateCustomHeading();
     if (!returning) form.querySelector('[data-returnable]').hidden = category === TODO;
   };
-  form.elements.category.onchange = update;
-  update();
+  customHeading.oninput = () => customHeading.setCustomValidity('');
+  headingSelect.onchange = () => {
+    updateCustomHeading();
+    if (!customHeading.disabled) customHeading.focus();
+  };
+  form.elements.category.onchange = () => update();
+  update(item && packingHeading(item));
 }
 
 function finish(message, focus) {

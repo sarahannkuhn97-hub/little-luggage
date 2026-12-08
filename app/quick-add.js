@@ -126,7 +126,7 @@ function packingDrafts(text, defaultCategory, spoken = false) {
         const itemCategory = category ?? match?.category ?? BAG;
         output.push({
           name: (match?.name ?? rawName).slice(0, 100), quantity: Math.min(999, Math.max(1, amount ?? match?.quantity ?? 1)),
-          category: itemCategory, originalCategory: itemCategory, heading: section || match?.heading || '',
+          category: itemCategory, originalCategory: itemCategory, heading: section || (match?.category === itemCategory ? match.heading : ''),
           timing: match?.timing ?? EARLY, returnable: match?.returnable ?? true, selected: true,
         });
       }
@@ -154,7 +154,8 @@ function openQuickAdd(trip, category, notes = '') {
     </div></div>
     <div class="quick-body"></div>
     <p class="quick-message muted" role="status"></p>
-    <footer class="quick-footer"><button class="button" data-quick-action="custom">Add new item</button>
+    <footer class="quick-footer"><button class="button quick-custom" data-quick-action="custom" aria-labelledby="quick-custom-label" aria-describedby="quick-custom-help">
+      ${icon('plus')} <span id="quick-custom-label">Add New Item</span><small id="quick-custom-help">Create an item that isn’t in the suggestions.</small></button>
       <button class="button primary" data-quick-action="add">Add items</button></footer>`;
   renderQuickTab(quickAddState);
   editor.showModal();
@@ -255,7 +256,8 @@ function addQuickItems(state) {
     const heading = category === (draft.originalCategory ?? draft.category) ? draft.heading
       : match?.category === category ? match.heading : '';
     const entry = {
-      id: id(), name: draft.name.trim(), category, heading, quantity: Math.max(1, Math.min(999, Number.parseInt(draft.quantity, 10) || 1)),
+      id: id(), name: draft.name.trim(), category, heading: packingHeading({ name: draft.name.trim(), category, heading }),
+      quantity: Math.max(1, Math.min(999, Number.parseInt(draft.quantity, 10) || 1)),
       timing: draft.timing, note: '', packed: false, home: false, returnable: category !== TODO && draft.returnable,
     };
     if (seen.has(itemKey(entry))) continue;

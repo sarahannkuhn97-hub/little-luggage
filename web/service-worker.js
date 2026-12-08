@@ -5,6 +5,7 @@ const scope = new URL(self.registration.scope);
 const cachePrefix = 'little-luggage-app:' + scope.pathname + ':';
 const cacheName = cachePrefix + APP_VERSION;
 const index = new URL(APP_SHELL, scope).href;
+const manifest = new URL('manifest.webmanifest', scope).href;
 const assets = new Set(APP_FILES.map(path => new URL(path, scope).href));
 const versionedAssets = new URL('assets/', scope).pathname;
 const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -72,6 +73,14 @@ self.addEventListener('fetch', event => {
   if (url.origin !== scope.origin) return;
   if (request.mode === 'navigate' && [scope.pathname, scope.pathname + 'index.html'].includes(url.pathname)) {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(index)).then(page => page ?? fetch(request)));
+  } else if (url.href === manifest) {
+    event.respondWith((async () => {
+      // The browser can check home-screen metadata independently of Reload app.
+      const latest = await fetch(request, { cache: 'no-cache' }).catch(() => null);
+      if (latest?.ok) return latest;
+      const cache = await caches.open(cacheName);
+      return await cache.match(manifest) ?? latest ?? Response.error();
+    })());
   } else if (assets.has(url.href)) {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(request)).then(response => response ?? fetch(request)));
   } else if (url.pathname.startsWith(versionedAssets)) {

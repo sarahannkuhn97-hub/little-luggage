@@ -32,6 +32,7 @@ async function emit(path, contents) {
 let html = files.get('index.html').toString('utf8')
   .replace('<script defer src="cloud.js">', '<script defer src="install.js"></script>\n  <script defer src="push.js"></script>\n  <script defer src="cloud.js">')
   .replace('</head>', `  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/boy-and-suitcase-oat-192.png">
   <link rel="apple-touch-icon" href="icons/boy-and-suitcase-oat-192.png">
 </head>`)
   .replace('</body>', `  <aside id="app-update" class="app-update" hidden aria-label="App update">
