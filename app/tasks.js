@@ -9,6 +9,8 @@ const taskLinkPattern = /^task=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 let linkedTask = location.hash.slice(1).match(taskLinkPattern)?.[1] ?? null;
 let focusLinkedTask = Boolean(linkedTask);
 const completingTasks = new Set();
+let assigneeDirectory;
+let assigneeRequest;
 
 function taskAccount() {
   const account = cloud.user();
@@ -22,6 +24,83 @@ function resetTasks() {
   tasksLoaded = false;
   tasksError = '';
   completingTasks.clear();
+  assigneeDirectory = null;
+  assigneeRequest = null;
+}
+
+function taskAssignees(refresh = false) {
+  const account = taskAccount();
+  if (!account || membership.role !== 'owner') return Promise.resolve([]);
+  if (assigneeRequest?.account === account) return assigneeRequest.promise;
+  if (!refresh && assigneeDirectory?.account === account) return Promise.resolve(assigneeDirectory.people);
+  const promise = cloud.taskAssignees().then(people => {
+    if (account === taskAccount()) {
+      assigneeDirectory = { account, people };
+      refreshChecklistTaskRows();
+    }
+    return people;
+  }).finally(() => {
+    if (assigneeRequest?.promise === promise) assigneeRequest = null;
+  });
+  assigneeRequest = { account, promise };
+  return promise;
+}
+
+function assigneeLabel(user) {
+  if (user === cloud.user()) return 'Assigned to you';
+  const person = assigneeDirectory?.account === taskAccount() && assigneeDirectory.people.find(person => person.user_id === user);
+  return person ? `Assigned to ${person.email}` : 'Assigned to family';
+}
+
+function checklistTaskItem(trip, item) {
+  return tripTasks.find(task => task.id === item.id && task.trip_id === trip.id && task.assigned_to === item.assignedTo);
+}
+
+function refreshChecklistTaskRows() {
+  const trip = currentTrip();
+  if (!trip) return;
+  for (const field of app.querySelectorAll('[data-checklist-task]')) {
+    const item = trip.items.find(entry => entry.id === field.dataset.checklistTask);
+    if (!item?.assignedTo) continue;
+    const task = checklistTaskItem(trip, item);
+    field.checked = task?.completed ?? Boolean(item.packed);
+    field.disabled = !task || task.assigned_to !== cloud.user() || completingTasks.has(task.id);
+    const row = field.closest('.item');
+    row.classList.toggle('checked', field.checked);
+    row.querySelector('[data-assignee-label]').textContent = assigneeLabel(item.assignedTo);
+  }
+}
+
+function todoAssignmentField() {
+  if (membership?.role !== 'owner') return '';
+  return `<div class="todo-assignment" data-todo-assignment hidden>
+    <label for="todo-assignee">Assign to</label>
+    <select name="assignedTo" id="todo-assignee" disabled><option value="">Unassigned</option></select>
+    <small class="muted" data-assignee-status role="status"></small></div>`;
+}
+
+function showTodoAssignment(container, visible) {
+  const field = container.querySelector('[data-todo-assignment]');
+  if (!field) return;
+  field.hidden = !visible;
+  const select = field.querySelector('select');
+  select.disabled = !visible || field.dataset.loaded !== 'ready';
+  if (!visible || field.dataset.loaded) return;
+  const account = taskAccount();
+  const status = field.querySelector('[data-assignee-status]');
+  field.dataset.loaded = 'loading';
+  status.textContent = 'Loading family members…';
+  taskAssignees(true).then(people => {
+    if (!field.isConnected || account !== taskAccount()) return;
+    for (const person of people) select.add(new Option(person.email, person.user_id));
+    field.dataset.loaded = people.length ? 'ready' : 'empty';
+    select.disabled = field.hidden || !people.length;
+    status.textContent = people.length ? '' : 'Invite a family member from Family so you can assign them a to-do.';
+  }).catch(() => {
+    if (!field.isConnected || account !== taskAccount()) return;
+    delete field.dataset.loaded;
+    status.textContent = 'Connect to the internet to choose a family member.';
+  });
 }
 
 function syncTasks() {
@@ -42,6 +121,9 @@ function syncTasks() {
     tasksLoaded = true;
     tasksError = '';
     if (changed) refreshTaskView();
+    if (changed && rows.length && membership?.role === 'owner' && assigneeDirectory?.account !== account) {
+      taskAssignees().catch(() => {});
+    }
   }).catch(() => {
     if (tasksRequest !== request || account !== taskAccount() || tasksError) return;
     tasksError = 'Couldn’t refresh your tasks. We’ll try again when you’re connected.';
@@ -58,6 +140,7 @@ function taskCount() {
 }
 
 function refreshTaskView() {
+  refreshChecklistTaskRows();
   const badge = document.querySelector('#task-badge');
   const count = taskCount();
   if (badge) {
@@ -130,7 +213,7 @@ async function assignTasksForm(button) {
   if (membership?.role !== 'owner') return;
   button.disabled = true;
   try {
-    const partners = await cloud.taskAssignees();
+    const partners = await taskAssignees(true);
     if (!button.isConnected || account !== taskAccount() || editor.open) return;
     if (!partners.length) {
       notify('Invite your partner from Family first. They can receive tasks once they join.');

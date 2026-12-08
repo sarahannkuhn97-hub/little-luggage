@@ -373,10 +373,16 @@ function checklist(trip) {
   const packingItems = list.filter(item => item.category !== TODO);
   const count = packingItems.filter(item => returning ? item.home : item.packed).length;
   const row = item => {
-    const checked = returning ? item.home : item.packed;
-    return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${escapeHtml(item.id)}" data-item="${escapeHtml(item.id)}" ${checked ? 'checked' : ''}>
+    const assigned = !returning && item.category === TODO && item.assignedTo;
+    const task = assigned ? checklistTaskItem(trip, item) : null;
+    const checked = returning ? item.home : task?.completed ?? item.packed;
+    const itemId = escapeHtml(item.id);
+    const control = assigned ? `data-checklist-task="${itemId}" data-task-complete="${itemId}"
+      ${task && task.assigned_to === cloud.user() && !completingTasks.has(item.id) ? '' : 'disabled'}` : `data-item="${itemId}"`;
+    return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${itemId}" ${control} ${checked ? 'checked' : ''}>
       <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</span></label>
-      ${returning ? '' : `<span class="timing">${timings[item.timing]}</span>
+      ${assigned ? `<small class="assigned-label" data-assignee-label>${escapeHtml(assigneeLabel(item.assignedTo))}</small>` : ''}
+      ${returning ? '' : `${assigned ? '' : `<span class="timing">${timings[item.timing]}</span>`}
         ${item.needsBuying && !item.bought ? '<span class="shopping-tag">To buy</span>' : ''}`}
       <button class="icon-button" data-edit="${escapeHtml(item.id)}" aria-label="Edit ${escapeHtml(item.name)}">${icon('edit')}</button></li>`;
   };
@@ -893,12 +899,14 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
   const list = returning ? trip.returning : trip.items;
   if (!list) return;
   const item = list.find(entry => entry.id === itemId);
+  const assigned = !returning && item?.assignedTo;
   const groups = returning ? { baby: categories.baby, parent: categories.parent } : categories;
-  const body = `<label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
-    <div class="columns"><label>Category<select name="category">${selectOptions(groups, item?.category ?? defaultCategory)}</select></label>
+  const body = `<label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required ${assigned ? 'readonly' : ''}></label>
+    <div class="columns"><label>Category<select name="category" ${assigned ? 'disabled' : ''}>${selectOptions(groups, item?.category ?? defaultCategory)}</select></label>
       <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${escapeHtml(item?.quantity ?? 1)}" required></label></div>
     <div class="heading-field"><label for="item-heading">Heading</label><select name="heading" id="item-heading" required></select></div>
     <label data-custom-heading hidden>New heading name<input name="customHeading" maxlength="60" placeholder="e.g. Swimming" disabled></label>
+    ${assigned ? `<p class="muted">${escapeHtml(assigneeLabel(assigned))}</p>` : returning ? '' : todoAssignmentField()}
     ${returning ? '' : `<label>When to pack<select name="timing">${selectOptions(timings, item?.timing ?? EARLY)}</select></label>`}
     <label>Note <small>Optional</small><input name="note" maxlength="230" value="${escapeHtml(item?.note)}"></label>
     ${returning ? '' : `<label class="check"><input type="checkbox" name="needsBuying" ${item?.needsBuying ? 'checked' : ''}> Need to buy</label>`}
@@ -911,7 +919,7 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
       form.elements.name.reportValidity();
       return;
     }
-    const category = values.get('category');
+    const category = assigned ? TODO : values.get('category');
     const custom = values.get('heading') === 'new';
     const typedHeading = custom ? values.get('customHeading').trim() : headingChoices[values.get('heading')];
     if (!typedHeading) {
@@ -928,6 +936,11 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
       form.elements.name.reportValidity();
       return;
     }
+    if (!returning && existing?.assignedTo && (name !== existing.name || category !== TODO)) {
+      form.elements.name.setCustomValidity('This to-do was assigned. Reopen it to see the latest details.');
+      form.elements.name.reportValidity();
+      return;
+    }
     const entry = existing || { id: id(), packed: false, home: false };
     const heading = headingChoices.find(label => label.toLowerCase() === typedHeading.toLowerCase()) ?? typedHeading;
     Object.assign(entry, { name, category, heading, quantity: Number(values.get('quantity')), timing: values.get('timing') ?? DAY, note: values.get('note').trim() });
@@ -936,6 +949,8 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
       entry.returnOnly = !latest.items.some(outbound => outbound.id === entry.id);
     } else {
       entry.returnable = category !== TODO && values.has('returnable');
+      const assignee = category === TODO && values.get('assignedTo');
+      if (assignee && !entry.assignedTo) Object.assign(entry, { assignedTo: assignee, packed: false });
       if (entry.needsBuying || values.has('needsBuying')) {
         entry.needsBuying = values.has('needsBuying');
         if (!entry.needsBuying) entry.bought = false;
@@ -945,11 +960,15 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
     if (!returning) refreshReturnItems(latest);
     const focus = page === 'shopping' ? (entry.needsBuying ? `shop-${entry.id}` : 'shopping-trip') : `item-${entry.id}`;
     finish(item ? 'Item saved.' : 'Item added.', focus);
-  }, { label: item ? 'Save item' : 'Add to checklist', remove: item && (() => {
+  }, { label: item ? 'Save item' : 'Add to checklist', remove: item && !assigned && (() => {
     const latest = data.trips.find(entry => entry.id === trip.id);
     const currentList = returning ? latest?.returning : latest?.items;
     const index = currentList?.findIndex(entry => entry.id === itemId);
     if (index >= 0) {
+      if (!returning && currentList[index].assignedTo) {
+        finish('This to-do has already been assigned.');
+        return;
+      }
       if (returning && !currentList[index].returnOnly) {
         latest.returnExcluded ??= [];
         latest.returnExcluded.push(itemId);
@@ -985,6 +1004,7 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
     headingSelect.value = selectedIndex < 0 ? '' : String(selectedIndex);
     customHeading.value = '';
     updateCustomHeading();
+    showTodoAssignment(form, !returning && category === TODO);
     if (!returning) form.querySelector('[data-returnable]').hidden = category === TODO;
   };
   customHeading.oninput = () => customHeading.setCustomValidity('');

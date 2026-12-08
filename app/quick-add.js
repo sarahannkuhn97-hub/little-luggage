@@ -146,6 +146,7 @@ function openHeadingAdd(trip, category, heading) {
     <p id="heading-items-help" class="muted">Use a new line or comma between items.</p>
     <textarea id="heading-items" name="headingItems" aria-describedby="heading-items-help"
       rows="5" maxlength="${NOTE_LIMIT}" required placeholder="Camp cot&#10;Mattress&#10;Sheets"></textarea>
+    ${!returning && category === TODO ? todoAssignmentField() : ''}
     ${returning ? '' : '<label class="check"><input type="checkbox" name="needsBuying"> Need to buy these items</label>'}`,
   (values, form) => {
     const field = form.elements.headingItems;
@@ -172,6 +173,7 @@ function openHeadingAdd(trip, category, heading) {
         returnable: category !== TODO && (match?.returnable ?? true),
         ...(returning ? { returnOnly: true } : {}),
         ...(values.has('needsBuying') ? { needsBuying: true } : {}),
+        ...(category === TODO && values.get('assignedTo') ? { assignedTo: values.get('assignedTo') } : {}),
       };
     });
     list.push(...items);
@@ -181,6 +183,7 @@ function openHeadingAdd(trip, category, heading) {
     finish(`${items.length} ${items.length === 1 ? 'item' : 'items'} added under ${heading}.`, firstItem);
     document.getElementById(firstItem)?.scrollIntoView({ block: 'nearest' });
   }, { label: 'Add items' });
+  showTodoAssignment(form, !returning && category === TODO);
   form.elements.headingItems.oninput = event => event.target.setCustomValidity('');
 }
 
@@ -201,6 +204,7 @@ function openQuickAdd(trip, category, notes = '') {
     <p class="quick-message muted" role="status"></p>
     <footer class="quick-footer"><button class="button quick-custom" data-quick-action="custom" aria-labelledby="quick-custom-label" aria-describedby="quick-custom-help">
       ${icon('plus')} <span id="quick-custom-label">Add New Item</span><small id="quick-custom-help">Create an item that isn’t in the suggestions.</small></button>
+      ${quickAddState.returning ? '' : todoAssignmentField()}
       ${quickAddState.returning ? '' : '<label class="check quick-buy" hidden><input type="checkbox" data-quick-buy> Need to buy the selected items</label>'}
       <button class="button primary" data-quick-action="add">Add items</button></footer>`;
   renderQuickTab(quickAddState);
@@ -279,11 +283,18 @@ function renderQuickSuggestions(state) {
     `<section class="quick-group"><h3>${name}</h3>${entries.join('')}</section>`).join('') || '<p class="empty">No matches. You can add a new item below.</p>';
 }
 
+function selectedQuickEntries(state) {
+  const reviewed = (state.review ?? []).filter(entry => entry.selected && entry.name.trim());
+  return [...reviewed, ...[...state.chosen].map(index => QUICK_CATALOGUE[index])];
+}
+
 function updateQuickCount(state) {
-  const count = state.chosen.size + (state.review?.filter(entry => entry.selected && entry.name.trim()).length ?? 0);
+  const entries = selectedQuickEntries(state);
+  const count = entries.length;
   const button = editor.querySelector('[data-quick-action="add"]');
   const buy = editor.querySelector('.quick-buy');
   if (buy) buy.hidden = !count;
+  showTodoAssignment(editor, !state.returning && entries.some(entry => entry.category === TODO));
   button.disabled = !count;
   button.textContent = count ? `Add ${count} ${count === 1 ? 'item' : 'items'}` : 'Add items';
 }
@@ -296,10 +307,10 @@ function addQuickItems(state) {
   }
   const list = quickTripItems(state);
   const seen = new Set(list.map(itemKey));
-  const reviewed = (state.review ?? []).filter(entry => entry.selected && entry.name.trim());
   const needsBuying = editor.querySelector('[data-quick-buy]')?.checked;
+  const assignee = editor.querySelector('#todo-assignee:not(:disabled)')?.value;
   let count = 0;
-  for (const draft of [...reviewed, ...[...state.chosen].map(index => QUICK_CATALOGUE[index])]) {
+  for (const draft of selectedQuickEntries(state)) {
     const match = lookupPacking(draft.name, draft.category);
     const category = draft.category in quickGroups(state) ? draft.category : BAG;
     const heading = category === (draft.originalCategory ?? draft.category) ? draft.heading
@@ -309,6 +320,7 @@ function addQuickItems(state) {
       quantity: Math.max(1, Math.min(999, Number.parseInt(draft.quantity, 10) || 1)),
       timing: draft.timing, note: '', packed: false, home: false, returnable: category !== TODO && draft.returnable,
       ...(needsBuying ? { needsBuying: true } : {}),
+      ...(category === TODO && assignee ? { assignedTo: assignee } : {}),
     };
     if (seen.has(itemKey(entry))) continue;
     seen.add(itemKey(entry));
