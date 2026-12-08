@@ -26,7 +26,7 @@ Each parent uses their own email address and password. The project owner signs u
 
 Trips sync to Supabase after you create or join a family. If you used a local build first, choose **Copy trips from this device** when you’re ready to share those trips. Shared checklists refresh while the app is open, and offline edits are saved on the device and retried when you reconnect.
 
-The [family download page](https://sarahannkuhn97-hub.github.io/little-luggage/app/#family) uses the same account and invitation flow. **Download Android APK** starts a download from a short-lived Supabase link. The APK at the root of the private bucket is available only to the family of the project’s approved release owner. Keep photo builds in this bucket. GitHub Releases may carry public builds with the suitcase artwork.
+The [family download page](https://sarahannkuhn97-hub.github.io/little-luggage/app/#family) offers the standard Android APK without an account. **Download family photo APK** is available to the approved family after sign-in or through a private website link. The photo build is delivered through Supabase Storage. The public website button links directly to the standard GitHub release asset.
 
 Deploy the family-invite Edge Function, apply the Supabase migrations, and allow the family page as an Auth redirect. Set the approved release owner in `ll_private.release_publishers`, and upload the signed build as `Little-Luggage.apk` in the private `little-luggage-builds` bucket. For wider public signups, set up [custom email delivery](https://supabase.com/docs/guides/auth/auth-smtp).
 
@@ -42,4 +42,4 @@ The suitcase art in [app/suitcase.webp](app/suitcase.webp) was made with built-i
 
 An optional local `app/family-photo.webp` takes the place of the suitcase illustration in the header. Git ignores this photo. The Android build includes it when present, so use a clean checkout to produce a public APK with the suitcase artwork.
 
-For the local family launcher icon, add `-PhotoLauncher` to the build command. It uses the private, Git-ignored artwork at `android/photo-launcher/drawable-nodpi/launcher_photo.png`. The normal build uses the illustrated suitcase icon.
+For the local family launcher icon, add `-PhotoLauncher` to the build command. It uses the private, Git-ignored artwork at `android/photo-launcher/drawable-nodpi/launcher_photo.png`. For website distribution, use `-Public`. It builds `dist/Little-Luggage-Public.apk` with the suitcase icon and public web assets only.

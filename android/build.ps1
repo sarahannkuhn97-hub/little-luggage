@@ -2,10 +2,12 @@ param(
     [Parameter(Mandatory)] [string] $JavaHome,
     [Parameter(Mandatory)] [string] $AndroidJar,
     [Parameter(Mandatory)] [string] $BuildTools,
-    [switch] $PhotoLauncher
+    [switch] $PhotoLauncher,
+    [switch] $Public
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Public -and $PhotoLauncher) { throw 'A public build must use the suitcase launcher.' }
 $JavaHome = (Resolve-Path -LiteralPath $JavaHome).Path
 $AndroidJar = (Resolve-Path -LiteralPath $AndroidJar).Path
 $BuildTools = (Resolve-Path -LiteralPath $BuildTools).Path
@@ -16,6 +18,7 @@ $classes = Join-Path $work 'classes'
 $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
 $apk = Join-Path $output 'Little-Luggage.apk'
+if ($Public) { $apk = Join-Path $output 'Little-Luggage-Public.apk' }
 $key = Join-Path $root 'android/little-luggage-debug.keystore'
 New-Item -ItemType Directory -Force $classes | Out-Null
 
@@ -26,6 +29,15 @@ function Invoke-Tool([string] $Executable, [string[]] $Arguments) {
 
 $resourceZip = Join-Path $work 'resources.zip'
 $resources = Join-Path $PSScriptRoot 'res'
+$assets = Join-Path $root 'app'
+if ($Public) {
+    $publicAssets = Join-Path $work 'public-assets'
+    New-Item -ItemType Directory -Path $publicAssets | Out-Null
+    foreach ($file in @('index.html', 'style.css', 'guides.js', 'packing.js', 'cloud.js', 'suitcase.webp')) {
+        Copy-Item -LiteralPath (Join-Path $assets $file) -Destination $publicAssets
+    }
+    $assets = $publicAssets
+}
 if ($PhotoLauncher) {
     $photo = Join-Path $PSScriptRoot 'photo-launcher/drawable-nodpi/launcher_photo.png'
     if (!(Test-Path -LiteralPath $photo -PathType Leaf)) { throw 'The local photo launcher artwork is missing.' }
@@ -41,7 +53,7 @@ Invoke-Tool (Join-Path $BuildTools 'aapt2.exe') @(
 )
 Invoke-Tool (Join-Path $BuildTools 'aapt2.exe') @(
     'link', '--manifest', (Join-Path $PSScriptRoot 'AndroidManifest.xml'), '-I', $AndroidJar,
-    '--java', $work, '-A', (Join-Path $root 'app'), '-o', $unsigned, $resourceZip
+    '--java', $work, '-A', $assets, '-o', $unsigned, $resourceZip
 )
 Invoke-Tool (Join-Path $JavaHome 'bin/javac.exe') @(
     '--release', '8', '-encoding', 'UTF-8', '-classpath', $AndroidJar, '-d', $classes,

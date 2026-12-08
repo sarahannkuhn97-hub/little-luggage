@@ -5,6 +5,7 @@ const ICONS = {
   book: '<path d="M12 7c-3-3-6-3-10-2v14c4-1 7-1 10 2 3-3 6-3 10-2V5c-4-1-7-1-10 2zm0 0v14"/>',
   people: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-16a3 3 0 0 1 0 6m1 4a4 4 0 0 1 3 4v2"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   star: '<path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3m0-14-3 3m-8 8-3 3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
@@ -23,6 +24,7 @@ const app = document.querySelector('#app');
 const editor = document.querySelector('#editor');
 const status = document.querySelector('#status');
 const device = window.LittleLuggageDevice;
+const isWebsite = location.origin === new URL(cloud.landing).origin;
 let statusTimer;
 
 function calendarDate(date = new Date()) {
@@ -86,10 +88,11 @@ let baseline = new Map();
 let pending = {};
 let pendingEmail = '';
 const openingLink = new URLSearchParams(location.hash.slice(1));
+const ticketDownload = isWebsite ? cloud.privateApk(openingLink.get('download')) : null;
 let inviteCode = openingLink.get('join') ?? '';
 let activation = openingLink.get('invite') ?? '';
 const emailCallback = openingLink.get('type') === 'signup' && openingLink.has('access_token') && openingLink.has('refresh_token');
-if (emailCallback || activation) {
+if (emailCallback || activation || ticketDownload) {
   page = 'family';
   history.replaceState(null, '', location.pathname + location.search + '#family');
 }
@@ -264,7 +267,10 @@ function render(focus) {
       <nav class="nav" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main>${firstTrip ? '' : `<div class="top"><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>`}${body}</main>
+    <main>${!firstTrip || (isWebsite && page !== 'family') ? `<div class="top">
+      ${isWebsite && page !== 'family' ? `<button class="button" data-page="family">${icon('download')} Download APK</button>` : ''}
+      ${firstTrip ? '' : `<button class="button primary" data-action="new">${icon('plus')} New trip</button>`}
+    </div>` : ''}${body}</main>
   </div>`;
   const art = app.querySelector('.hero-photo');
   if (art) {
@@ -382,6 +388,22 @@ function guidesPage(trip) {
     </div>`;
 }
 
+function websiteDownload() {
+  const link = (url, text, primary = false) => `<a class="button ${primary ? 'primary' : ''}" href="${escapeHtml(url)}" referrerpolicy="no-referrer">${icon('download')} ${text}</a>`;
+  let options = link(cloud.publicApk, 'Download Android APK', true);
+  let description = 'Install Little Luggage on your Android phone.';
+  if (ticketDownload) {
+    options = link(ticketDownload, 'Download family photo APK', true) + link(cloud.publicApk, 'Standard APK');
+    description = 'Your private link downloads the build with the family photo icon.';
+  } else if (membership) {
+    options = `<button class="button primary" data-action="download">${icon('download')} Download family photo APK</button>`
+      + link(cloud.publicApk, 'Standard APK');
+    description = 'Choose the family photo build or the standard suitcase icon.';
+  }
+  return `<section class="card download-card"><h2>Download Little Luggage</h2><p class="muted">${description}</p>
+    <div class="account-actions list-foot">${options}</div></section>`;
+}
+
 function familyPage() {
   const email = '<label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>';
   let body;
@@ -419,9 +441,9 @@ function familyPage() {
         <button class="button primary list-foot" data-action="share-invite">Share invite</button>
         <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
       ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}
-      <div class="list-foot"><button class="button primary" data-action="download">Download Android APK</button></div>`;
+      ${isWebsite ? '' : '<div class="list-foot"><button class="button primary" data-action="download">Download Android APK</button></div>'}`;
   }
-  return `<h1 class="page-title">Family packing</h1><div class="stack subpage"><section class="card">
+  return `<h1 class="page-title">Family packing</h1><div class="stack subpage">${isWebsite ? websiteDownload() : ''}<section class="card">
     ${body}
     ${accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
     ${cloud.user() ? '<button class="button list-foot" data-action="logout">Sign out</button>' : ''}
@@ -687,7 +709,7 @@ app.addEventListener('click', event => {
   if (next.page) {
     page = next.page;
     render();
-    app.querySelector(`[data-page="${page}"]`).focus({ preventScroll: true });
+    app.querySelector(`.nav [data-page="${page}"]`).focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
   if (next.mode) {

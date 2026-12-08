@@ -4,6 +4,7 @@ const cloud = (() => {
   const origin = 'https://nwzjnghywwotikmbtcma.supabase.co';
   const key = 'sb_publishable_MZkDfIiAj9mepp5z3fMiJQ_LoLmI_9w';
   const landing = 'https://sarahannkuhn97-hub.github.io/little-luggage/app/';
+  const publicApk = 'https://github.com/sarahannkuhn97-hub/little-luggage/releases/download/v0.6.0/Little-Luggage.apk';
   const sessionKey = 'little-luggage-auth';
   let session;
   let refreshing;
@@ -73,6 +74,11 @@ const cloud = (() => {
   return {
     user: () => session?.user?.id,
     landing,
+    publicApk,
+    privateApk(ticket) {
+      if (!/^[a-f0-9]{64}$/.test(ticket ?? '')) return null;
+      return origin + '/functions/v1/download-app?ticket=' + ticket;
+    },
     async signup(email, password) {
       const result = await auth('signup?redirect_to=' + encodeURIComponent(landing), { email, password });
       if (result?.access_token) throw new Error('Email confirmation must be enabled by the project administrator.');
