@@ -88,6 +88,9 @@ let page = /^#(packing|shopping|guides|tasks|family)$/.test(location.hash) ? loc
   : (location.hash.startsWith('#join=') || (!cloud.user() && !data.trips.some(trip => !trip.sample))) ? 'family' : 'packing';
 if (linkedTask) page = cloud.user() ? 'tasks' : 'family';
 let mode = 'out';
+let shoppingView;
+let selectedShoppingTrip;
+let selectedShop;
 let guide = '1';
 let membership;
 let sharedKey;
@@ -492,7 +495,7 @@ function checklist(trip) {
   </div>
   ${returning ? '' : section(TODO, categories.todo)}
   <div class="card-header"><div><h2>${returning ? 'Return checklist' : 'Packing checklist'}</h2>
-    <small class="checklist-meta"><span>${count} of ${packingItems.length} checked</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <button class="text-button" type="button" data-page="shopping">Shopping list</button>'}</small></div>
+    <small class="checklist-meta"><span>${count} of ${packingItems.length} checked</span> <a href="#packing-schedule">${returning ? 'Return date' : 'When to pack'}</a>${returning ? '' : ' <button class="text-button" type="button" data-page="shopping" data-trip-shopping>Shopping list</button>'}</small></div>
     <button class="button add-item" data-action="add">${icon('plus')} Add item</button></div>
   <progress aria-label="Checklist progress" value="${count}" max="${packingItems.length || 1}"></progress>
   ${returning && !list.length ? '<p class="empty">Items you check off under Packing to go will appear here if they’re set to come home.</p>' : ''}
@@ -501,25 +504,71 @@ function checklist(trip) {
   </section>`;
 }
 
+function shoppingTrips() {
+  return data.trips.filter(trip => !trip.sample).sort((a, b) => a.departure.localeCompare(b.departure));
+}
+
+function upcomingShoppingTrip() {
+  const today = calendarDate();
+  return shoppingTrips().find(trip => trip.departure >= today);
+}
+
+function shoppingMode() {
+  return shoppingView ?? (upcomingShoppingTrip() ? 'trip' : 'daily');
+}
+
 function shoppingTrip() {
-  const active = currentTrip();
-  return active && !active.sample ? active : data.trips.find(trip => !trip.sample);
+  const trips = shoppingTrips();
+  return trips.find(trip => trip.id === selectedShoppingTrip) ?? upcomingShoppingTrip()
+    ?? trips.find(trip => trip.id === data.active) ?? trips.at(-1);
+}
+
+function dailyShoppingKey() {
+  return `little-luggage-daily-shopping-${cloud.user() ?? 'local'}`;
+}
+
+function loadShops(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved) && saved.length) return saved;
+  } catch {}
+  return [['checkers', 'Checkers'], ['pick-n-pay', 'Pick n Pay'], ['clicks', 'Clicks'], ['dis-chem', 'Dis-Chem']]
+    .map(([id, name]) => ({ id, name, shopping: [] }));
+}
+
+function shoppingSelection() {
+  if (shoppingMode() === 'trip') {
+    const trip = shoppingTrip();
+    return { list: trip, trip };
+  }
+  const key = dailyShoppingKey();
+  const shops = loadShops(key);
+  return { list: shops.find(shop => shop.id === selectedShop) ?? shops[0], shops, key };
 }
 
 function shoppingPage() {
-  const trip = shoppingTrip();
-  const body = trip ? `<div class="shopping-picker"><label for="shopping-trip">Trip</label>
-    <select id="shopping-trip" data-shopping-trip>
-      ${data.trips.filter(entry => !entry.sample).map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === trip.id ? 'selected' : ''}>
-        ${escapeHtml(entry.name)} · ${formatDate(entry.departure)}</option>`).join('')}
-    </select></div>${shoppingList(trip)}` : '<p>Create a trip to start its shopping list.</p>';
-  return `<h1 class="page-title">Shopping lists</h1><section class="card shopping-card subpage">${body}</section>`;
+  const view = shoppingMode();
+  const { list, trip, shops } = shoppingSelection();
+  const picker = (kind, label, entries) => `<div class="shopping-picker">
+    <label for="shopping-${kind}">${label}</label><select id="shopping-${kind}" data-shopping-${kind}>
+      ${entries.map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === list.id ? 'selected' : ''}>
+        ${escapeHtml(entry.name)}${kind === 'trip' ? ` · ${formatDate(entry.departure)}` : ''}</option>`).join('')}
+    </select></div>`;
+  const body = view === 'daily' ? `<div class="shop-toolbar">${picker('shop', 'Shop', shops)}
+    <button type="button" class="button" data-action="add-shop">${icon('plus')} Add shop</button></div>
+    <p class="muted daily-shopping-note">Daily lists are saved on this device.</p>${shoppingList(list)}`
+    : trip ? `${picker('trip', 'Trip', shoppingTrips())}${shoppingList(trip, trip)}` : '<p>Create a trip to start its shopping list.</p>';
+  return `<h1 class="page-title">Shopping lists</h1><section class="card shopping-card subpage">
+    <div class="mode" role="group" aria-label="Shopping type">
+      <button type="button" id="shopping-view-daily" data-shopping-view="daily" aria-pressed="${view === 'daily'}">Daily shopping</button>
+      <button type="button" id="shopping-view-trip" data-shopping-view="trip" aria-pressed="${view === 'trip'}">Trip shopping</button>
+    </div>${body}</section>`;
 }
 
-function shoppingList(trip) {
+function shoppingList(list, trip) {
   const entries = [
-    ...trip.items.filter(item => item.needsBuying).map(item => [item, false]),
-    ...(trip.shopping ?? []).map(item => [item, true]),
+    ...(trip?.items ?? []).filter(item => item.needsBuying).map(item => [item, false]),
+    ...(list.shopping ?? []).map(item => [item, true]),
   ];
   const pendingItems = entries.filter(([item]) => !item.bought);
   const boughtItems = entries.filter(([item]) => item.bought);
@@ -536,34 +585,79 @@ function shoppingList(trip) {
       <button class="button shopping-add" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')} Add item</button></div>
     ${pendingItems.length ? `<ul class="items shopping-pending">${pendingItems.map(row).join('')}</ul>`
       : entries.length ? '<p class="empty">Everything on this list is bought.</p>'
-        : '<p class="empty">Tick “Need to buy” on a packing item, or tap + to add something here.</p>'}
-    ${completedList('bought:' + trip.id, 'Bought', boughtItems.map(row), 'shopping-bought')}
+        : `<p class="empty">${trip ? 'Tick “Need to buy” on a packing item, or tap Add item here.' : 'No items for this shop yet.'}</p>`}
+    ${completedList(`bought:${trip ? 'trip' : 'shop'}:${list.id}`, 'Bought', boughtItems.map(row), 'shopping-bought')}
     </section>`;
 }
 
-function shoppingItemForm(trip, itemId) {
-  const item = trip.shopping?.find(entry => entry.id === itemId);
-  const latestTrip = () => data.trips.find(entry => entry.id === trip.id);
+function saveShopping(selection, message, focus) {
+  if (selection.trip) {
+    finish(message, focus);
+    return true;
+  }
+  try {
+    localStorage.setItem(selection.key, JSON.stringify(selection.shops));
+  } catch {
+    notify('This device could not save your shopping changes.');
+    if (!editor.open) render(focus);
+    return false;
+  }
+  if (editor.open) editor.close();
+  render(focus);
+  if (message) notify(message);
+  return true;
+}
+
+function shopForm() {
+  const key = dailyShoppingKey();
+  const form = openForm('Add shop', '<label>Shop name<input name="name" maxlength="60" placeholder="e.g. Woolworths" required></label>', (values, form) => {
+    if (key !== dailyShoppingKey()) return;
+    const name = values.get('name').trim();
+    const shops = loadShops(key);
+    if (!name || shops.some(shop => shop.name.toLowerCase() === name.toLowerCase())) {
+      form.elements.name.setCustomValidity(name ? 'You already have a shop with this name.' : 'Enter a shop name.');
+      form.elements.name.reportValidity();
+      return;
+    }
+    const shop = { id: id(), name, shopping: [] };
+    shops.push(shop);
+    const previous = selectedShop;
+    selectedShop = shop.id;
+    if (!saveShopping({ key, shops }, null, 'shopping-shop')) selectedShop = previous;
+  }, { label: 'Add shop' });
+  form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
+}
+
+function shoppingItemForm(itemId) {
+  const opened = shoppingSelection();
+  if (!opened.list) return;
+  const item = opened.list.shopping?.find(entry => entry.id === itemId);
+  const latestSelection = () => {
+    const selection = shoppingSelection();
+    if (selection.key === opened.key && selection.list?.id === opened.list.id) return selection;
+  };
   const form = openForm(item ? 'Edit shopping item' : 'Add shopping item', `
     <label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
     <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${item?.quantity ?? 1}" required></label>`, (values, form) => {
     const name = values.get('name').trim();
-    const latest = latestTrip();
-    const existing = latest?.shopping?.find(entry => entry.id === itemId);
-    if (!name || !latest || (itemId && !existing)) {
+    const selection = latestSelection();
+    const existing = selection?.list.shopping?.find(entry => entry.id === itemId);
+    if (!name || !selection || (itemId && !existing)) {
       form.elements.name.setCustomValidity(!name ? 'Enter an item name.' : 'This shopping item is no longer available.');
       form.elements.name.reportValidity();
       return;
     }
     const entry = existing ?? { id: id(), bought: false };
     Object.assign(entry, { name, quantity: Number(values.get('quantity')) });
-    if (!existing) (latest.shopping ??= []).push(entry);
-    finish(null, 'shop-' + entry.id);
-    document.getElementById('shop-' + entry.id)?.scrollIntoView({ block: 'nearest' });
+    if (!existing) (selection.list.shopping ??= []).push(entry);
+    if (saveShopping(selection, null, 'shop-' + entry.id)) {
+      document.getElementById('shop-' + entry.id)?.scrollIntoView({ block: 'nearest' });
+    }
   }, { label: item ? 'Save item' : 'Add to shopping list', remove: item && (() => {
-    const latest = latestTrip();
-    if (latest) latest.shopping = (latest.shopping ?? []).filter(entry => entry.id !== itemId);
-    finish('Shopping item removed.');
+    const selection = latestSelection();
+    if (!selection) return;
+    selection.list.shopping = selection.list.shopping.filter(entry => entry.id !== itemId);
+    saveShopping(selection, 'Shopping item removed.');
   }) });
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
 }
@@ -1178,12 +1272,12 @@ function selectPage(nextPage) {
   if (pwa) history.replaceState(null, '', '#' + page);
 }
 
-function navigateToTrip(trip, targetPage = 'packing') {
+function navigateToTrip(trip) {
   data.active = trip.id;
-  selectPage(targetPage);
+  selectPage('packing');
   mode = 'out';
   refreshReturnItems(trip);
-  finish(null, targetPage === 'shopping' ? 'shopping-trip' : undefined);
+  finish();
   window.scrollTo(0, 0);
 }
 
@@ -1193,12 +1287,20 @@ app.addEventListener('click', event => {
   const trip = page === 'shopping' ? shoppingTrip() : currentTrip();
   const next = button.dataset;
   if (next.page) {
+    if (button.hasAttribute('data-trip-shopping')) {
+      shoppingView = 'trip';
+      selectedShoppingTrip = trip.id;
+    }
     selectPage(next.page);
     render();
     app.querySelector(`.nav [data-page="${page}"]`).focus({ preventScroll: true });
     window.scrollTo(0, 0);
     if (page === 'tasks') syncTasks();
     if (page === 'family' && membership?.role === 'owner') familyPeople(true).catch(() => {});
+  }
+  if (next.shoppingView) {
+    shoppingView = next.shoppingView;
+    render(button.id);
   }
   if (next.mode) {
     if (next.mode === 'back') {
@@ -1217,7 +1319,8 @@ app.addEventListener('click', event => {
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
   if (next.edit) itemForm(trip, next.edit, BAG, page === 'packing' && mode === 'back');
   if (next.editPerson) editFamilyPerson(next.editPerson);
-  if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(trip, next.editShopping);
+  if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(next.editShopping);
+  if (next.action === 'add-shop') shopForm();
   if (next.action === 'new') tripForm();
   if (next.action === 'save-checklist') saveChecklistForm(trip);
   if (next.action === 'change-password') passwordForm();
@@ -1296,25 +1399,31 @@ app.addEventListener('click', event => {
 app.addEventListener('change', event => {
   if (event.target.dataset.taskComplete) return completeTripTask(event.target);
   if (event.target.hasAttribute('data-shopping-trip')) {
-    const selected = data.trips.find(trip => trip.id === event.target.value && !trip.sample);
-    if (selected) navigateToTrip(selected, 'shopping');
+    selectedShoppingTrip = event.target.value;
+    render('shopping-trip');
+    return;
+  }
+  if (event.target.hasAttribute('data-shopping-shop')) {
+    selectedShop = event.target.value;
+    render('shopping-shop');
     return;
   }
   const { item: itemId, buyItem } = event.target.dataset;
   if (!itemId && !buyItem) return;
-  const trip = buyItem ? shoppingTrip() : currentTrip();
   if (buyItem) {
-    const item = trip.items.find(entry => entry.id === buyItem && entry.needsBuying)
-      ?? trip.shopping?.find(entry => entry.id === buyItem);
+    const selection = shoppingSelection();
+    const item = selection.trip?.items.find(entry => entry.id === buyItem && entry.needsBuying)
+      ?? selection.list?.shopping?.find(entry => entry.id === buyItem);
     if (item) {
       item.bought = event.target.checked;
       const focus = item.bought
         ? app.querySelector('.shopping-pending [data-buy-item]:not(:checked)')?.id ?? 'shopping-bought-toggle'
         : event.target.id;
-      finish(null, focus);
+      saveShopping(selection, null, focus);
     }
     return;
   }
+  const trip = currentTrip();
   const returning = mode === 'back';
   const item = (returning ? trip.returning : trip.items).find(entry => entry.id === itemId);
   item[returning ? 'home' : 'packed'] = event.target.checked;
@@ -1323,6 +1432,10 @@ app.addEventListener('change', event => {
 });
 
 window.addEventListener('storage', event => {
+  if (event.key === dailyShoppingKey() && page === 'shopping' && shoppingMode() === 'daily' && !editor.open) {
+    render(document.activeElement?.id);
+    return;
+  }
   if (sharedKey || event.key !== localKey || editor.open) return;
   const previousTrip = data.active;
   data = load();

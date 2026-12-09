@@ -133,6 +133,10 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 .shopping-add:hover { background: #ffffff26; }
 .shopping-add:focus-visible { outline-color: currentColor; }
 .shopping-picker { display: grid; gap: 4px; max-width: 390px; font-weight: 650; }
+.shop-toolbar { display: flex; align-items: end; gap: 10px; }
+.shop-toolbar .shopping-picker { flex: 1; min-width: 0; }
+.shop-toolbar .button { flex: none; min-height: 45px; }
+.daily-shopping-note { margin: 7px 0 0; font-size: .83rem; }
 .shopping-tag { flex: none; color: var(--ink); background: var(--honey); border-radius: 6px; padding: 2px 5px; font-size: .72rem; }
 .group-header :is(h2, h3) { font-family: Georgia, serif; font-size: 1.5rem; }
 .group-header .icon-button { color: inherit; }
