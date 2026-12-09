@@ -80,6 +80,10 @@ function checklistTaskItem(trip, item) {
   return tripTasks.find(task => task.id === item.id && task.trip_id === trip.id && task.assigned_to === item.assignedTo);
 }
 
+function todoDone(item, task) {
+  return task?.completed ?? Boolean(item.packed);
+}
+
 function refreshChecklistTaskRows() {
   const trip = currentTrip();
   if (!trip) return;
@@ -91,7 +95,12 @@ function refreshChecklistTaskRows() {
     const item = trip.items.find(entry => entry.id === field.dataset.checklistTask);
     if (!item?.assignedTo) continue;
     const task = checklistTaskItem(trip, item);
-    field.checked = task?.completed ?? Boolean(item.packed);
+    const checked = todoDone(item, task);
+    if (checked !== Boolean(field.closest('.todo-done'))) {
+      render(document.activeElement?.id);
+      return;
+    }
+    field.checked = checked;
     field.disabled = !task || task.assigned_to !== cloud.user() || completingTasks.has(task.id);
     const row = field.closest('.item');
     row.classList.toggle('checked', field.checked);
@@ -344,8 +353,7 @@ async function completeTripTask(input) {
     if (account === taskAccount()) {
       completingTasks.delete(taskId);
       refreshTaskView();
-      const currentInput = document.getElementById(input.id);
-      if (currentInput && document.activeElement === document.body) currentInput.focus({ preventScroll: true });
+      if (document.activeElement === document.body) focusControl(input.id);
     }
   }
 }

@@ -24,7 +24,7 @@ const localKey = 'little-luggage-v1';
 const categories = { baby: 'Baby', parent: 'For you', todo: 'To do' };
 const timings = { early: 'Pack ahead', night: 'Night before', day: 'On the day' };
 const collapsedHeadings = new Set();
-const openBoughtLists = new Set();
+const openCompletedLists = new Set();
 const headingKey = (trip, returning, category, heading) => JSON.stringify([trip.id, returning, category, heading.toLowerCase()]);
 const app = document.querySelector('#app');
 const editor = document.querySelector('#editor');
@@ -326,11 +326,21 @@ function heroArtwork() {
   return '<img class="hero-photo" src="family-photo.webp" alt="Two children on a picnic blanket">';
 }
 
+function focusControl(id) {
+  const target = document.getElementById(id);
+  const closed = target?.closest('details:not([open])');
+  const folded = target?.closest('ul[hidden]');
+  const visible = closed?.querySelector('summary') ??
+    (folded ? app.querySelector(`[aria-controls="${CSS.escape(folded.id)}"]`) : target);
+  visible?.focus({ preventScroll: true });
+}
+
 function render(focus) {
-  const boughtList = app.querySelector('details[data-bought-trip]');
-  if (boughtList) {
-    if (boughtList.open) openBoughtLists.add(boughtList.dataset.boughtTrip);
-    else openBoughtLists.delete(boughtList.dataset.boughtTrip);
+  const disclosure = app.querySelector('details[data-completed-list]');
+  if (disclosure) {
+    const key = disclosure.dataset.completedList;
+    if (disclosure.open) openCompletedLists.add(key);
+    else openCompletedLists.delete(key);
   }
   const openTasks = taskCount();
   const nav = [
@@ -370,7 +380,7 @@ function render(focus) {
       familyPeople().then(() => renderFamilyPeople()).catch(() => renderFamilyPeople('Couldn’t load family members. Try again when connected.'));
     }
   }
-  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  if (focus) focusControl(focus);
   showLinkedTask();
 }
 
@@ -401,6 +411,13 @@ function packingPage(trip) {
     </footer>` : ''}`;
 }
 
+function completedList(key, label, rows, className) {
+  return rows.length ? `<details class="completed-list ${className}" data-completed-list="${escapeHtml(key)}" ${openCompletedLists.has(key) ? 'open' : ''}>
+    <summary id="${className}-toggle">${label} (${rows.length}) ${icon('chevron')}</summary>
+    <ul class="items">${rows.join('')}</ul>
+  </details>` : '';
+}
+
 function checklist(trip) {
   const returning = mode === 'back';
   const list = returning ? (trip.returning ?? []) : trip.items;
@@ -421,7 +438,7 @@ function checklist(trip) {
     const assigned = !returning && item.category === TODO && item.assignedTo;
     const number = assigned ? assignees.get(item.assignedTo) : null;
     const task = assigned ? checklistTaskItem(trip, item) : null;
-    const checked = returning ? item.home : task?.completed ?? item.packed;
+    const checked = returning ? item.home : todoDone(item, task);
     const itemId = escapeHtml(item.id);
     const control = assigned ? `data-checklist-task="${itemId}" data-task-complete="${itemId}"
       ${task && task.assigned_to === cloud.user() && !completingTasks.has(item.id) ? '' : 'disabled'}` : `data-item="${itemId}"`;
@@ -438,7 +455,12 @@ function checklist(trip) {
     const titleTag = isTodo ? 'h2' : 'h3';
     const headingTag = isTodo ? 'h3' : 'h4';
     const headings = new Map();
+    const done = [];
     for (const item of list.filter(entry => entry.category === category)) {
+      if (isTodo && todoDone(item, item.assignedTo ? checklistTaskItem(trip, item) : null)) {
+        done.push(item);
+        continue;
+      }
       const label = packingHeading(item);
       const key = label.toLowerCase();
       if (!headings.has(key)) headings.set(key, { label, entries: [] });
@@ -460,7 +482,8 @@ function checklist(trip) {
             aria-label="Add items under ${escapeHtml(label)} in ${title}">${icon('plus')}</button></div>
           <ul id="${controls}" class="items" ${expanded ? '' : 'hidden'}>${entries.map(row).join('')}</ul>`;
       }).join('')}
-      ${headings.size ? '' : '<p class="empty">No items yet.</p>'}
+      ${headings.size ? '' : `<p class="empty">${done.length ? 'All to-dos are done.' : 'No items yet.'}</p>`}
+      ${completedList('done:' + trip.id, 'Done', done.map(row), 'todo-done')}
     </section>`;
   };
   return `<section class="card checklist" aria-label="Packing checklist">
@@ -514,10 +537,7 @@ function shoppingList(trip) {
     ${pendingItems.length ? `<ul class="items shopping-pending">${pendingItems.map(row).join('')}</ul>`
       : entries.length ? '<p class="empty">Everything on this list is bought.</p>'
         : '<p class="empty">Tick “Need to buy” on a packing item, or tap + to add something here.</p>'}
-    ${boughtItems.length ? `<details class="shopping-bought" data-bought-trip="${escapeHtml(trip.id)}" ${openBoughtLists.has(trip.id) ? 'open' : ''}>
-      <summary id="shopping-bought-toggle">Bought (${boughtItems.length}) ${icon('chevron')}</summary>
-      <ul class="items">${boughtItems.map(row).join('')}</ul>
-    </details>` : ''}
+    ${completedList('bought:' + trip.id, 'Bought', boughtItems.map(row), 'shopping-bought')}
     </section>`;
 }
 

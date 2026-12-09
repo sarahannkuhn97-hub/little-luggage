@@ -123,12 +123,12 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 .todo-checklist .empty { padding: 6px 0 10px; }
 [data-check-group="shopping"] .group-header { background: var(--ink); }
 .shopping-count { font-weight: 650; }
-.shopping-bought { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: #f3ebdd; }
-.shopping-bought summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 10px; border-radius: inherit; cursor: pointer; font-weight: 650; list-style: none; }
-.shopping-bought summary::-webkit-details-marker { display: none; }
-.shopping-bought summary svg { width: 16px; }
-.shopping-bought[open] summary svg { transform: rotate(90deg); }
-.shopping-bought .items { padding-inline: 10px; }
+.completed-list { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: #f3ebdd; }
+.completed-list summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 10px; border-radius: inherit; cursor: pointer; font-weight: 650; list-style: none; }
+.completed-list summary::-webkit-details-marker { display: none; }
+.completed-list summary svg { width: 16px; }
+.completed-list[open] summary svg { transform: rotate(90deg); }
+.completed-list .items { padding-inline: 10px; }
 .shopping-add { background: transparent; color: inherit; border-color: #ffffff5c; }
 .shopping-add:hover { background: #ffffff26; }
 .shopping-add:focus-visible { outline-color: currentColor; }
