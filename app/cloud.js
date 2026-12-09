@@ -81,6 +81,14 @@ const cloud = (() => {
     return user.email;
   }
 
+  async function callbackAccount(params) {
+    const accessToken = params.get('access_token');
+    if (!accessToken || !params.get('refresh_token')) throw new Error('This email link is incomplete. Request a new one.');
+    const user = await request('/auth/v1/user', { token: accessToken });
+    if (!user?.id || !user.email_confirmed_at) throw new Error('This email link could not be verified. Request a new one.');
+    return user;
+  }
+
   return {
     user: () => session?.user?.id,
     email: () => session?.user?.email,
@@ -120,14 +128,18 @@ const cloud = (() => {
       acceptSession(await auth('token?grant_type=password', { email, password }));
     },
     async confirmEmail(params) {
-      const accessToken = params.get('access_token');
-      const user = await request('/auth/v1/user', { token: accessToken });
-      if (!user?.email_confirmed_at) throw new Error('This confirmation link could not be verified.');
-      acceptSession({ user, access_token: accessToken, refresh_token: params.get('refresh_token'), expires_in: Number(params.get('expires_in')) || 3600 });
+      const user = await callbackAccount(params);
+      acceptSession({ user, access_token: params.get('access_token'), refresh_token: params.get('refresh_token'), expires_in: Number(params.get('expires_in')) || 3600 });
     },
-    async activate(activation, password) {
-      acceptSession(await auth('verify', { type: 'invite', token_hash: activation }));
-      await api('/auth/v1/user', { method: 'PUT', body: { password } });
+    requestPasswordReset: email => auth('recover?redirect_to=' + encodeURIComponent(landing), { email }),
+    async openPasswordReset(params) {
+      const accessToken = params.get('access_token');
+      const user = await callbackAccount(params);
+      return async password => {
+        await request('/auth/v1/user', { method: 'PUT', token: accessToken, body: { password } });
+        if (session?.user?.id === user.id) storeSession(null);
+        await request('/auth/v1/logout?scope=local', { method: 'POST', token: accessToken }).catch(() => {});
+      };
     },
     resend: email => auth('resend?redirect_to=' + encodeURIComponent(landing), { type: 'signup', email }),
     async logout() {
@@ -137,11 +149,11 @@ const cloud = (() => {
     membership: async () => (await api('/rest/v1/ll_members?select=family_id,role,task_access&limit=1'))[0] ?? null,
     create: () => rpc('ll_create_family', {}),
     async invite(email, name, allowTasks) {
-      const link = await api('/functions/v1/family-invite', { method: 'POST', body: { email } });
+      const code = await rpc('ll_invite_email', { invite_email: email });
       if (name || allowTasks) {
-        await rpc('ll_set_invite_options', { invite_code: link.code, member_name: name, allow_tasks: allowTasks });
+        await rpc('ll_set_invite_options', { invite_code: code, member_name: name, allow_tasks: allowTasks });
       }
-      return link;
+      return code;
     },
     join: code => rpc('ll_join', { invite_code: code }),
     trips: family => api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),

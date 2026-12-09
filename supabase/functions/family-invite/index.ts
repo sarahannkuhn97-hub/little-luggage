@@ -1,6 +1,5 @@
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const publicKey = Deno.env.get('SUPABASE_ANON_KEY')!;
-const adminKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const origins = new Set([
   'https://sarahannkuhn97-hub.github.io',
   'https://appassets.androidplatform.net',
@@ -35,20 +34,7 @@ Deno.serve(async (request) => {
     if (!permission.ok || typeof code !== 'string') {
       return reply({ message: code?.message ?? 'The invite could not be created.' }, permission.status);
     }
-    // Invite links can activate unconfirmed accounts. Never generate a magic
-    // link for a confirmed account on behalf of a different user.
-    const response = await fetch(supabaseUrl + '/auth/v1/admin/generate_link', {
-      method: 'POST',
-      headers: { apikey: adminKey, Authorization: 'Bearer ' + adminKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'invite', email }),
-    });
-    const invite = await response.json();
-    if (!response.ok) {
-      if (invite.error_code === 'email_exists' || invite.error_code === 'user_already_exists') return reply({ code });
-      return reply({ message: 'The account invite could not be created. Try again in a moment.' }, 502);
-    }
-    if (typeof invite.hashed_token !== 'string') return reply({ message: 'The account invite is missing its activation code.' }, 502);
-    return reply({ code, activation: invite.hashed_token });
+    return reply({ code });
   } catch {
     return reply({ message: 'The invite could not be created.' }, 400);
   }

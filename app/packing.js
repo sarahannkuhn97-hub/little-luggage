@@ -95,15 +95,31 @@ let baseline = new Map();
 let pending = {};
 let pendingEmail = '';
 const openingLink = new URLSearchParams(location.hash.slice(1));
-let inviteCode = openingLink.get('join') ?? '';
-let activation = openingLink.get('invite') ?? '';
-const emailCallback = openingLink.get('type') === 'signup' && openingLink.has('access_token') && openingLink.has('refresh_token');
-if (emailCallback || activation || openingLink.has('download')) {
+const pendingInviteKey = 'little-luggage-pending-invite';
+let inviteCode = '';
+try {
+  const saved = JSON.parse(localStorage.getItem(pendingInviteKey));
+  if (saved?.expires > Date.now() && /^[0-9a-f]{64}$/.test(saved.code)) inviteCode = saved.code;
+  else localStorage.removeItem(pendingInviteKey);
+  const incoming = openingLink.get('join');
+  if (/^[0-9a-f]{64}$/.test(incoming ?? '')) {
+    inviteCode = incoming;
+    if (saved?.code !== incoming) localStorage.setItem(pendingInviteKey, JSON.stringify({ code: incoming, expires: Date.now() + 3600000 }));
+  }
+} catch {
+  const incoming = openingLink.get('join');
+  if (/^[0-9a-f]{64}$/.test(incoming ?? '')) inviteCode = incoming;
+}
+const emailCallback = openingLink.has('access_token') ? openingLink.get('type') : '';
+const emailLinkError = openingLink.has('error') || openingLink.has('error_code');
+if (openingLink.has('join') || openingLink.has('invite') || emailCallback || emailLinkError || openingLink.has('download')) {
   page = 'family';
   history.replaceState(null, '', location.pathname + location.search + '#family');
 }
 let inviteLink = '';
-let accountMessage = '';
+let accountMessage = emailLinkError ? 'This email link is invalid or has expired. Request a new one.' : '';
+let passwordView = '';
+let setRecoveredPassword;
 let accountBusy = false;
 let accountReady = false;
 let accountDetailsRequest;
@@ -551,7 +567,7 @@ function installCard() {
 }
 
 function accountCard() {
-  if (!cloud.user() || activation) return '';
+  if (!cloud.user() || passwordView === 'reset') return '';
   return `<section class="card"><h2>My account</h2>
     <p class="list-foot"><strong>Email address</strong><br><span data-account-email>${escapeHtml(cloud.email() || 'Checking your email…')}</span></p>
     <div class="account-actions list-foot">
@@ -610,24 +626,32 @@ function familyPage() {
   const email = '<label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>';
   let body;
   if (!accountReady) body = '<p>Checking your account…</p>';
-  else if (activation) {
-    body = `<h2>Join your family</h2><p class="muted">Set a password for the email address your invite was created for.</p>
-      <form class="list-foot" data-account="activate">
-        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-        <button class="button primary" type="submit">Set password and join</button>
+  else if (passwordView === 'reset') {
+    body = `<h2>Choose a new password</h2>
+      <form class="list-foot" data-account="reset-password">
+        <label>New password<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button class="button primary" type="submit">Save new password</button>
+        <button class="button" type="button" data-action="switch-email">Cancel</button>
+      </form>`;
+  } else if (passwordView === 'forgot') {
+    body = `<h2>Reset your password</h2><p class="muted">Enter the email address you use for Little Luggage.</p>
+      <form class="list-foot" data-account="forgot-password">${email}
+        <button class="button primary" type="submit">Send reset link</button>
+        <button class="button" type="button" data-action="switch-email">Back to sign in</button>
       </form>`;
   } else if (!cloud.user() && pendingEmail) {
-    body = `<h2>Check your inbox</h2><p class="muted">Open the confirmation link sent to ${escapeHtml(pendingEmail)}, then sign in here.</p>
+    body = `<h2>Check your inbox</h2><p class="muted">Open the confirmation link for ${escapeHtml(pendingEmail)}. If you already have an account, sign in or reset your password.</p>
       <div class="list-foot"><button class="button" data-action="resend">Resend email</button>
       <button class="button" data-action="switch-email">Back to sign in</button></div>`;
   } else if (!cloud.user()) {
     body = `<h2>${inviteCode ? 'Join your family' : 'Sign in or create an account'}</h2>
-      <p class="muted">${inviteCode ? 'Use the email address your invite was sent to.' : 'Use your email address and password to share your trips.'}</p>
+      <p class="muted">${inviteCode ? 'Sign in with the invited email address, or create an account and confirm that address first.' : 'Use your email address and password to share your trips.'}</p>
       <form class="list-foot" data-account="credentials">${email}
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <div class="account-actions"><button class="button primary" name="op" value="login" type="submit">Sign in</button>
         <button class="button" name="op" value="signup" type="submit">Create account</button></div>
-      </form>`;
+      </form><button class="button list-foot" type="button" data-action="forgot-password">Forgot password?</button>`;
   } else if (!membership) {
     body = `<h2>${inviteCode ? 'Join your family' : 'Set up family sharing'}</h2>
       <p class="muted">${inviteCode ? 'Accept the invitation to share trips and checklists.' : 'Create a family or enter the code from a family invitation.'}</p>
@@ -643,7 +667,7 @@ function familyPage() {
         <label>Name <small>Optional</small><input name="memberName" maxlength="50" placeholder="e.g. Darren"></label>
         ${familyTaskPermissionField()}
         <button class="button" type="submit">Create invite</button></form>` : ''}
-      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your family member. It’s valid for one hour.</p>
+      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your family member. It’s valid for one hour and works after they confirm their email.</p>
         <button class="button primary list-foot" data-action="share-invite">Share invite</button>
         <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
       ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}`;
@@ -706,6 +730,7 @@ function normalizeInvite(value) {
 async function joinFamily(code) {
   await cloud.join(normalizeInvite(code));
   inviteCode = '';
+  try { localStorage.removeItem(pendingInviteKey); } catch {}
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   await connectFamily();
   accountMessage = 'You joined your family.';
@@ -751,14 +776,36 @@ app.addEventListener('submit', event => {
         }
         break;
       }
-      case 'activate':
-        await cloud.activate(activation, values.get('password'));
-        activation = '';
-        await joinFamily(inviteCode);
+      case 'forgot-password': {
+        const email = accountEmail(values.get('email'));
+        await cloud.requestPasswordReset(email);
+        passwordView = '';
+        accountMessage = 'If an account exists for that address, check your inbox for the reset link.';
         break;
+      }
+      case 'reset-password': {
+        const password = values.get('newPassword');
+        if (password.length < 8) throw new Error('Choose a password with at least eight characters.');
+        if (password !== values.get('confirmPassword')) throw new Error('The new passwords must match.');
+        try {
+          await setRecoveredPassword(password);
+        } catch (error) {
+          if (error.status === 401 || error.status === 403) {
+            setRecoveredPassword = undefined;
+            passwordView = 'forgot';
+            throw new Error('This reset link has expired. Request a new one.');
+          }
+          throw error;
+        }
+        setRecoveredPassword = undefined;
+        passwordView = '';
+        if (!cloud.user()) leaveShared();
+        accountMessage = 'Password changed. You can sign in with your new password.';
+        break;
+      }
       case 'invite': {
-        const link = await cloud.invite(accountEmail(values.get('email')), values.get('memberName').trim(), values.has('taskAccess'));
-        inviteLink = cloud.landing + '#' + new URLSearchParams({ join: link.code, ...(link.activation ? { invite: link.activation } : {}) });
+        const code = await cloud.invite(accountEmail(values.get('email')), values.get('memberName').trim(), values.has('taskAccess'));
+        inviteLink = cloud.landing + '#' + new URLSearchParams({ join: code });
         break;
       }
       case 'join':
@@ -1081,7 +1128,7 @@ function selectPage(nextPage) {
   page = nextPage;
   linkedTask = null;
   focusLinkedTask = false;
-  if (pwa && !inviteCode && !activation) history.replaceState(null, '', '#' + page);
+  if (pwa) history.replaceState(null, '', '#' + page);
 }
 
 function navigateToTrip(trip, targetPage = 'packing') {
@@ -1162,6 +1209,14 @@ app.addEventListener('click', event => {
   }, button);
   if (next.action === 'switch-email') {
     pendingEmail = '';
+    passwordView = '';
+    setRecoveredPassword = undefined;
+    accountMessage = '';
+    render();
+  }
+  if (next.action === 'forgot-password') {
+    passwordView = 'forgot';
+    accountMessage = '';
     render();
   }
   if (next.action === 'share-invite') {
@@ -1227,12 +1282,24 @@ window.addEventListener('storage', event => {
 
 if (cloud.user() || emailCallback) {
   (async () => {
-    if (emailCallback) await cloud.confirmEmail(openingLink);
+    if (emailCallback === 'signup') await cloud.confirmEmail(openingLink);
+    if (emailCallback === 'recovery') {
+      try {
+        setRecoveredPassword = await cloud.openPasswordReset(openingLink);
+        passwordView = 'reset';
+      } catch (error) {
+        passwordView = 'forgot';
+        accountMessage = error.status === 401 || error.status === 403
+          ? 'This reset link has expired. Request a new one.' : error.message;
+      }
+    }
     if (cloud.user()) await connectFamily();
   })().catch(error => {
     leaveShared();
     accountMessage = error.message;
   }).finally(() => {
+    openingLink.delete('access_token');
+    openingLink.delete('refresh_token');
     accountReady = true;
     render();
   });
