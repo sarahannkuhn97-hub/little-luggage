@@ -400,16 +400,29 @@ function checklist(trip) {
   const list = returning ? (trip.returning ?? []) : trip.items;
   const packingItems = list.filter(item => item.category !== TODO);
   const count = packingItems.filter(item => returning ? item.home : item.packed).length;
+  const assignees = new Map();
+  for (const item of list) {
+    if (!returning && item.category === TODO && item.assignedTo && !assignees.has(item.assignedTo)) {
+      assignees.set(item.assignedTo, assignees.size + 1);
+    }
+  }
+  const marker = number => `<span class="todo-marker" data-color="${(number - 1) % 8}" aria-hidden="true">${number}</span>`;
+  const legend = assignees.size ? `<ul class="todo-legend" aria-label="To-do assignees">
+    ${[...assignees].map(([user, number]) => `<li>${marker(number)}
+      <span data-todo-person="${escapeHtml(user)}">${escapeHtml(checklistAssigneeName(user, number))}</span></li>`).join('')}
+  </ul>` : '';
   const row = item => {
     const assigned = !returning && item.category === TODO && item.assignedTo;
+    const number = assigned ? assignees.get(item.assignedTo) : null;
     const task = assigned ? checklistTaskItem(trip, item) : null;
     const checked = returning ? item.home : task?.completed ?? item.packed;
     const itemId = escapeHtml(item.id);
     const control = assigned ? `data-checklist-task="${itemId}" data-task-complete="${itemId}"
       ${task && task.assigned_to === cloud.user() && !completingTasks.has(item.id) ? '' : 'disabled'}` : `data-item="${itemId}"`;
     return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${itemId}" ${control} ${checked ? 'checked' : ''}>
-      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</span></label>
-      ${assigned ? `<small class="assigned-label" data-assignee-label>${escapeHtml(assigneeLabel(item.assignedTo))}</small>` : ''}
+      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</span>
+      ${assigned ? `<span class="todo-assignee-description" data-assignee-label="${number}">Assigned to ${escapeHtml(checklistAssigneeName(item.assignedTo, number))}</span>` : ''}</label>
+      ${assigned ? marker(number) : ''}
       ${returning ? '' : `${assigned ? '' : `<span class="timing">${timings[item.timing]}</span>`}
         ${item.needsBuying && !item.bought ? '<span class="shopping-tag">To buy</span>' : ''}`}
       <button class="icon-button" data-edit="${escapeHtml(item.id)}" aria-label="Edit ${escapeHtml(item.name)}">${icon('edit')}</button></li>`;
@@ -428,6 +441,7 @@ function checklist(trip) {
     return `<section class="check-group ${isTodo ? 'todo-checklist' : ''}" data-check-group="${category}" aria-labelledby="group-${category}">
       <div class="${isTodo ? 'todo-header' : 'group-header'}"><${titleTag} id="group-${category}">${isTodo ? `${icon('tasks')} To do before packing` : title}</${titleTag}>
       <button class="icon-button" data-action="add" data-category="${category}" aria-label="Add item under ${title}">${icon('plus')}</button></div>
+      ${isTodo ? legend : ''}
       ${[...headings.values()].map(({ label, entries }, index) => {
         const controls = `heading-items-${category}-${index}`;
         const expanded = !collapsedHeadings.has(headingKey(trip, returning, category, label));

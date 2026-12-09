@@ -70,6 +70,12 @@ function assigneeLabel(user) {
   return person ? `Assigned to ${familyPersonName(person)}` : 'Assigned to family';
 }
 
+function checklistAssigneeName(user, number) {
+  if (user === cloud.user()) return 'You';
+  const person = knownFamilyPeople().find(person => person.user_id === user);
+  return person ? familyPersonName(person) : `Family member ${number}`;
+}
+
 function checklistTaskItem(trip, item) {
   return tripTasks.find(task => task.id === item.id && task.trip_id === trip.id && task.assigned_to === item.assignedTo);
 }
@@ -77,6 +83,10 @@ function checklistTaskItem(trip, item) {
 function refreshChecklistTaskRows() {
   const trip = currentTrip();
   if (!trip) return;
+  for (const name of app.querySelectorAll('[data-todo-person]')) {
+    const number = name.previousElementSibling.textContent;
+    name.textContent = checklistAssigneeName(name.dataset.todoPerson, number);
+  }
   for (const field of app.querySelectorAll('[data-checklist-task]')) {
     const item = trip.items.find(entry => entry.id === field.dataset.checklistTask);
     if (!item?.assignedTo) continue;
@@ -85,7 +95,8 @@ function refreshChecklistTaskRows() {
     field.disabled = !task || task.assigned_to !== cloud.user() || completingTasks.has(task.id);
     const row = field.closest('.item');
     row.classList.toggle('checked', field.checked);
-    row.querySelector('[data-assignee-label]').textContent = assigneeLabel(item.assignedTo);
+    const description = row.querySelector('[data-assignee-label]');
+    description.textContent = `Assigned to ${checklistAssigneeName(item.assignedTo, description.dataset.assigneeLabel)}`;
   }
 }
 

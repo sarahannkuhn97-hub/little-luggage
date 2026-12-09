@@ -105,6 +105,17 @@ main { width: min(1140px, 100%); margin-inline: auto; padding: 28px clamp(21px, 
 .checklist .todo-header h2 { display: flex; align-items: center; gap: 8px; font-family: inherit; font-size: 1.13rem;
   line-height: 1.2; letter-spacing: 0; }
 .todo-header h2 svg { color: #795522; }
+.todo-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 0 0 4px; padding: 0 0 8px; border-bottom: 1px solid #dfcfb7; }
+.todo-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
+.todo-marker { display: inline-grid; place-items: center; flex: none; min-width: 22px; height: 22px; padding-inline: 3px; border-radius: 7px; color: white; background: #28696a; font-size: .73rem; font-weight: 750; }
+.todo-marker[data-color="1"] { background: #92502e; }
+.todo-marker[data-color="2"] { background: #654989; }
+.todo-marker[data-color="3"] { background: #455d32; }
+.todo-marker[data-color="4"] { background: #315d86; }
+.todo-marker[data-color="5"] { background: #8c3a58; }
+.todo-marker[data-color="6"] { background: #675128; }
+.todo-marker[data-color="7"] { background: #555969; }
+.todo-assignee-description { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .todo-checklist .subheading-row { margin: 0; padding: 0; border: 0; background: transparent; }
 .todo-checklist .subheading { font-size: .91rem; color: var(--muted); }
 .todo-checklist .heading-toggle { padding-left: 0; }
@@ -217,7 +228,6 @@ form label { display: grid; gap: 4px; font-weight: 650; min-width: 0; }
 .heading-field { display: grid; gap: 4px; }
 .todo-assignment { display: grid; gap: 4px; }
 .todo-assignment small:empty { display: none; }
-.item .assigned-label { flex: 0 1 36%; text-align: right; }
 form input:not([type=checkbox]), form select, .shopping-picker select, .todo-assignment select { width: 100%; min-width: 0; min-height: 45px; border-radius: 9px; border: 1px solid var(--field-border); padding: 7px 10px; background: white; }
 form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; font-weight: 500; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
