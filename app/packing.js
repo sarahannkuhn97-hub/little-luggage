@@ -24,6 +24,7 @@ const localKey = 'little-luggage-v1';
 const categories = { baby: 'Baby', parent: 'For you', todo: 'To do' };
 const timings = { early: 'Pack ahead', night: 'Night before', day: 'On the day' };
 const collapsedHeadings = new Set();
+const openBoughtLists = new Set();
 const headingKey = (trip, returning, category, heading) => JSON.stringify([trip.id, returning, category, heading.toLowerCase()]);
 const app = document.querySelector('#app');
 const editor = document.querySelector('#editor');
@@ -326,6 +327,11 @@ function heroArtwork() {
 }
 
 function render(focus) {
+  const boughtList = app.querySelector('details[data-bought-trip]');
+  if (boughtList) {
+    if (boughtList.open) openBoughtLists.add(boughtList.dataset.boughtTrip);
+    else openBoughtLists.delete(boughtList.dataset.boughtTrip);
+  }
   const openTasks = taskCount();
   const nav = [
     ['packing', 'Packing', 'bag'], ['shopping', 'Shopping', 'basket'], ['guides', 'Guides', 'book'],
@@ -492,19 +498,26 @@ function shoppingList(trip) {
     ...trip.items.filter(item => item.needsBuying).map(item => [item, false]),
     ...(trip.shopping ?? []).map(item => [item, true]),
   ];
-  const bought = entries.filter(([item]) => item.bought).length;
+  const pendingItems = entries.filter(([item]) => !item.bought);
+  const boughtItems = entries.filter(([item]) => item.bought);
+  const row = ([item, standalone]) => {
+    const itemId = escapeHtml(item.id);
+    const name = escapeHtml(item.name);
+    return `<li class="item ${item.bought ? 'checked' : ''}"><label>
+      <input type="checkbox" id="shop-${itemId}" data-buy-item="${itemId}" ${item.bought ? 'checked' : ''} aria-label="Bought: ${name}">
+      <span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${name}</span></label>
+      <button type="button" class="icon-button" ${standalone ? 'data-edit-shopping' : 'data-edit'}="${itemId}" aria-label="Edit shopping item ${name}">${icon('edit')}</button></li>`;
+  };
   return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-label="Shopping list">
-    <div class="group-header"><p class="shopping-count">${entries.length ? `${bought} of ${entries.length} bought` : 'No items yet'}</p>
+    <div class="group-header"><p class="shopping-count">${entries.length ? `${pendingItems.length} to buy` : 'No items yet'}</p>
       <button class="button shopping-add" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')} Add item</button></div>
-    ${entries.length ? `<ul class="items">
-      ${entries.map(([item, standalone]) => {
-        const itemId = escapeHtml(item.id);
-        const name = escapeHtml(item.name);
-        return `<li class="item ${item.bought ? 'checked' : ''}"><label>
-          <input type="checkbox" id="shop-${itemId}" data-buy-item="${itemId}" ${item.bought ? 'checked' : ''} aria-label="Bought: ${name}">
-          <span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${name}</span></label>
-          <button type="button" class="icon-button" ${standalone ? 'data-edit-shopping' : 'data-edit'}="${itemId}" aria-label="Edit shopping item ${name}">${icon('edit')}</button></li>`;
-      }).join('')}</ul>` : '<p class="empty">Tick “Need to buy” on a packing item, or tap + to add something here.</p>'}
+    ${pendingItems.length ? `<ul class="items shopping-pending">${pendingItems.map(row).join('')}</ul>`
+      : entries.length ? '<p class="empty">Everything on this list is bought.</p>'
+        : '<p class="empty">Tick “Need to buy” on a packing item, or tap + to add something here.</p>'}
+    ${boughtItems.length ? `<details class="shopping-bought" data-bought-trip="${escapeHtml(trip.id)}" ${openBoughtLists.has(trip.id) ? 'open' : ''}>
+      <summary id="shopping-bought-toggle">Bought (${boughtItems.length}) ${icon('chevron')}</summary>
+      <ul class="items">${boughtItems.map(row).join('')}</ul>
+    </details>` : ''}
     </section>`;
 }
 
@@ -1275,7 +1288,10 @@ app.addEventListener('change', event => {
       ?? trip.shopping?.find(entry => entry.id === buyItem);
     if (item) {
       item.bought = event.target.checked;
-      finish(null, event.target.id);
+      const focus = item.bought
+        ? app.querySelector('.shopping-pending [data-buy-item]:not(:checked)')?.id ?? 'shopping-bought-toggle'
+        : event.target.id;
+      finish(null, focus);
     }
     return;
   }
