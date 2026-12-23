@@ -4,6 +4,32 @@ const mealTypes = {breakfast:'Breakfast', lunch:'Lunch', supper:'Supper'};
 const mealPeople = {family:'Family', baby:'Baby'};
 let mealCursor = {};
 
+function mealBanner(cover) {
+  if (cover==='Mountains' || cover==='Family' || tripPicture(cover).startsWith('data:image/jpeg')) {
+    return `<img class="meal-scenery" alt="" src="${tripPicture(cover)}">`;
+  }
+  return `<svg class="meal-scenery" aria-hidden="true" viewBox="0 0 600 110" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b1bad3"/><stop offset=".55" stop-color="#ffd6b9"/><stop offset="1" stop-color="#ef9c79"/></linearGradient>
+      <radialGradient id="light"><stop stop-color="#fffed8"/><stop offset=".45" stop-color="#ffe8a6" stop-opacity=".85"/><stop offset="1" stop-color="#ffca9a" stop-opacity="0"/></radialGradient>
+      <path id="frond" d="M0 0Q15-23 39-5L28-8l3 4-11-5 3 4-10-3 2 3Z"/>
+      <g id="palm" fill="#343539">
+        <path d="M-2 0Q20 33 27 79h9Q23 33 0 0Z"/>
+        <use href="#frond"/><use href="#frond" transform="rotate(48)"/><use href="#frond" transform="rotate(-43)"/>
+        <use href="#frond" transform="scale(-1 1)"/><use href="#frond" transform="scale(-1 1) rotate(48)"/><use href="#frond" transform="scale(-1 1) rotate(86)"/>
+      </g>
+    </defs>
+    <rect width="600" height="110" fill="url(#sky)"/>
+    <ellipse cx="455" cy="69" rx="92" ry="66" fill="url(#light)"/>
+    <circle cx="455" cy="66" r="8" fill="#fffef0"/>
+    <path fill="#fff4eb" opacity=".6" d="M310 47l93-6 36 6 61 2zM390 60l77-2 28 4zM456 31l68-6 47 4z"/>
+    <path fill="#807e91" opacity=".62" d="M0 85h600v25H0z"/>
+    <path stroke="#ffe6ba" stroke-width="2" d="M423 86h65m-52 4h42m-29 4h19m-40 4h41m-22 4h22m-40 5h23"/>
+    <use href="#palm" transform="translate(521 21) scale(.98)"/><use href="#palm" transform="translate(577 8) scale(-1.15 1.16)"/>
+    <path fill="#393741" d="M476 110q34-7 55-18l12-5 5-8 9 4 18-11 25-4v42Z"/>
+  </svg>`;
+}
+
 function mealOptions(trip) {
   const groups = trip.mealGroups ?? [];
   return `<fieldset class="trip-extra meal-options"><legend>Meal plan</legend>
@@ -60,28 +86,28 @@ function mealsPage(trip) {
   const outside = plan.filter(m=>m.date<start || m.date>end);
   const sections = Object.entries(mealPeople).filter(([key])=>trip.mealGroups.includes(key)).map(([group,title])=>{
     const daily = plan.filter(m=>m.date===date && m.group===group);
-    return `<section class="meal-card card"><h3>${title}<small>${daily.length} of 3 planned</small></h3>
+    return `<section class="meal-card card meal-${group}"><h3>${icon(group)}${title}<small>${daily.length} of 3 planned</small></h3><div class="meal-rows">
       ${Object.entries(mealTypes).map(([key,label])=>{
         const meal = daily.find(m=>m.slot===key);
         return `<button class="meal-row" data-slot="${key}" data-group="${group}" data-date="${date}" aria-label="${meal?'Edit':'Add'} ${title} ${label}">
-          <span>${label}</span><span>${meal?`<strong>${escapeHtml(meal.name)}</strong><small>${meal.prepared?'Pre-packed':meal.ingredients.length===1?'1 ingredient':meal.ingredients.length+' ingredients'}</small>`:'Add meal'}</span>${icon(meal?'edit':'plus')}</button>`;
-      }).join('')}</section>`;
+          <span class="meal-label ${key}">${icon(key)}${label}</span><span class="meal-choice"><span>${meal?`<strong>${escapeHtml(meal.name)}</strong><small>${meal.prepared?'Pre-packed':meal.ingredients.length===1?'1 ingredient':meal.ingredients.length+' ingredients'}</small>`:'Add meal'}</span>${icon(meal?'edit':'plus')}</span></button>`;
+      }).join('')}</div></section>`;
   }).join('');
   return `<div class="meal-page">
-    <div class="meal-title"><h2>Meal plan</h2><button class="text-button" data-action="dates">Edit plan</button></div>
+    <div class="meal-title"><h2>${icon('meals')}Meal Plan</h2><button class="button" data-action="dates">${icon('edit')}Edit plan</button></div>
     <div class="meal-day"><button class="icon-button" aria-label="Previous day" data-day="${shift(date,-1)}" ${date===start?'disabled':''}>${icon('chevron')}</button>
-      <label>${icon('calendar')} ${formatDate(date,{weekday:'long',day:'numeric',month:'short'})}
+      <label>${icon('calendar')} ${formatDate(date,{weekday:'long',day:'2-digit',month:'short'})}
         <input type="date" aria-label="Choose meal date" data-meal-date min="${start}" max="${end}" value="${date}"></label>
       <button class="icon-button" aria-label="Next day" data-day="${shift(date,1)}" ${date===end?'disabled':''}>${icon('chevron')}</button></div>
     <div class="day-strip">${days.join('')}</div>
     ${!trip.returnDate?'<button class="text-button" data-action="dates">Add a return date to plan more days</button>':''}
     ${sections}
     ${outside.length?`<details class="card"><summary>Outside your trip dates (${outside.length})</summary>${outside.map(m=>`<button class="button list-foot" data-date="${escapeHtml(m.date)}" data-group="${escapeHtml(m.group)}" data-slot="${escapeHtml(m.slot)}">${escapeHtml(m.date)} · ${escapeHtml(m.name)}</button>`).join('')}</details>`:''}
-    <p class="muted">Find groceries in Packing under Baby or For you. Items marked Buy also appear in trip shopping.</p></div>`;
+    </div>`;
 }
 
 function ingredientLine(item={}) {
-  return `<div class="ingredient"><input aria-label="Ingredient and amount" placeholder="e.g. Oats, 250 g" maxlength="100" value="${escapeHtml(item.name)}">
+  return `<div class="ingredient"><input aria-label="Ingredient name" placeholder="e.g. Oats or milk" maxlength="100" value="${escapeHtml(item.name)}">
     <select aria-label="Pack or buy"><option value="pack">Pack</option><option value="buy" ${item.buy?'selected':''}>Buy</option></select>
     <button type="button" class="icon-button" data-minus aria-label="Remove ingredient">×</button></div>`;
 }
@@ -218,7 +244,7 @@ function mealForm(trip, {date,group,slot}) {
       <label class="check"><input type="radio" name="method" value="ready" ${prepared?'checked':''}>Pre-packed meal</label>
       <label class="check"><input type="radio" name="method" value="ingredients" ${prepared?'':'checked'}>Ingredients</label>
     </fieldset>
-    <div data-ingredients><p class="muted">Include amounts in the name. Choose Buy to add it to trip shopping too.</p>
+    <div data-ingredients><p class="muted">Pack adds it to Groceries. Buy also adds it to trip shopping.</p>
       <div data-lines>${(meal?.ingredients?.length?meal.ingredients:[{}]).map(ingredientLine).join('')}</div>
       <button class="button" type="button" data-more>${icon('plus')} Add ingredient</button>
     </div>

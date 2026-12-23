@@ -1,6 +1,11 @@
 'use strict';
 
 const ICONS = {
+  breakfast: '<path d="M2 11h20a10 10 0 0 1-20 0ZM12 3v3M6 5l1 2m11-2-1 2" stroke-width="2"/>',
+  lunch: '<circle cx="12" cy="12" r="5" fill="#ffefb1"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" stroke-width="2"/>',
+  supper: '<path d="M10 2a10 10 0 1 0 12 13A10 10 0 0 1 10 2Z" fill="#e6f0d3" stroke-width="2"/>',
+  baby: '<path d="M2 4h3l2 9q1 3 5 3h4q5 0 6-7H6m8 0V2a8 7 0 0 1 8 7" fill="#a8c487"/><circle cx="9" cy="20" r="2"/><circle cx="18" cy="20" r="2"/>',
+  family: '<g fill="currentColor" stroke="none"><circle cx="12" cy="6" r="3.5"/><circle cx="4" cy="8" r="2.8"/><circle cx="20" cy="8" r="2.8"/><path d="M6 21v-4a6 6 0 0 1 12 0v4ZM0 19v-3a4 4 0 0 1 6-3q-2 2-2 6Zm24 0v-3a4 4 0 0 0-6-3q2 2 2 6Z"/></g>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
   meals: '<path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M19 21V3c-4 2-5 6-5 11h5"/>',
   home: '<path d="M3 10l9-8 9 8v11h-6v-8H9v8H3Z"/>',
@@ -412,6 +417,7 @@ function tripHome(){
 }
 function tripHeader(t){
  return `<header class="trip-bar">
+ ${page==='meals'?mealBanner(t.cover):''}
  <img class="trip-thumb" alt="" src="${tripPicture(t.cover)}">
  <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>
  <button class="icon-button edit-trip" data-action="dates" aria-label="Edit trip" title="Edit trip">${icon('edit')}</button></header>`;
