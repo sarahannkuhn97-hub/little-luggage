@@ -89,7 +89,7 @@ window.LittleLuggagePush = (() => {
       notify(error.message || 'Couldn’t change trip and task notifications. Try again.');
     } finally {
       busy = false;
-      if (page === 'tasks' || page === 'family') render('task-notifications-button');
+      if (page === 'tasks' || page === 'account') render('task-notifications-button');
     }
   }
 

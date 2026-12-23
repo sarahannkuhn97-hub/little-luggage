@@ -94,6 +94,10 @@ const cloud = (() => {
     email: () => session?.user?.email,
     landing,
     accountEmail: readAccountEmail,
+    profile: async () => (await api('/rest/v1/ll_profile_photos?select=photo&limit=1'))[0]?.photo ?? '',
+    saveProfile: (user_id, photo) => api('/rest/v1/ll_profile_photos?on_conflict=user_id', {
+      method:'POST', body:{user_id, photo:photo || null}, headers:{Prefer:'resolution=merge-duplicates,return=minimal'},
+    }),
     async changePassword(current, password) {
       const account = session?.user?.id;
       const email = session?.user?.email ?? await readAccountEmail();
@@ -219,6 +223,10 @@ function mergeTrip(base, local, remote) {
   };
   const merged = changes(base, local, remote);
   merged.items = items(base.items, local.items, remote.items);
+  if (local.meals || remote.meals) {
+    merged.meals = items(base.meals, local.meals, remote.meals);
+    if (!same(local.meals, remote.meals)) reconcileGroceries(merged);
+  }
   if (local.shopping || remote.shopping) merged.shopping = items(base.shopping, local.shopping, remote.shopping);
   merged.returnExcluded = [...new Set([...(remote.returnExcluded ?? []), ...(local.returnExcluded ?? [])])];
   if (local.returning || remote.returning) {

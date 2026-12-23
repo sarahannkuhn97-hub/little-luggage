@@ -1,6 +1,8 @@
 'use strict';
 
 const ICONS = {
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
+  meals: '<path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M19 21V3c-4 2-5 6-5 11h5"/>',
   home: '<path d="M3 10l9-8 9 8v11h-6v-8H9v8H3Z"/>',
   todo: '<path d="m2 6 2 2 4-5M11 6h11M2 13l2 2 4-5m3 3h11M2 20l2 2 4-5m3 3h11"/>',
   bag: '<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M8 10v8m8-8v8"/>',
@@ -86,7 +88,7 @@ function load(key = localKey) {
 }
 
 let data = load();
-let page = /^#(trips|daily|packing|todo|shopping|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1) : 'trips';
+let page = /^#(trips|daily|packing|todo|shopping|guides|tasks|family|account|meals)$/.test(location.hash) ? location.hash.slice(1) : 'trips';
 if (linkedTask) page = cloud.user() ? 'tasks' : 'family';
 let linkedTrip = tripFromHash(location.hash.slice(1));
 if (linkedTrip && !cloud.user()) page = 'family';
@@ -384,9 +386,10 @@ function datesLabel(t){
  const first=t.departure.slice(0,7)===end.slice(0,7)?Number(t.departure.slice(-2)):formatDate(t.departure,t.departure.slice(0,4)===end.slice(0,4)?undefined:opts);
  return first+' – '+formatDate(end,opts);
 }
+let homeDay;
 function tripHome(){
- const pending=loadShops(dailyShoppingKey()).reduce((n,shop)=>n+(shop.shopping ?? []).filter(item=>!item.bought).length,0);
- const mine=[];
+ homeDay = calendarDate();
+ const mine=[], completed=[];
  const user=cloud.user();
  data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).forEach(t=>{
  const items=t.items.filter(i=>i.category!==TODO), n=items.filter(i=>i.packed).length;
@@ -394,16 +397,18 @@ function tripHome(){
  const included=!sharedKey || t.travellers?.includes(user);
  if (!included) return;
  const count=Array.isArray(t.travellers) ? t.travellers.length : 0;
- mine.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
+ const ended = (t.returnDate || t.departure) < homeDay;
+ const cards = ended ? completed : mine;
+ cards.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
  <img src="${tripPicture(t.cover)}" alt="">
  <span class="dest-info"><strong>${escapeHtml(t.name)}</strong><span>${datesLabel(t)}</span>
  ${count ? `<span class="traveller-count">${icon('people')} ${count} ${count===1?'traveller':'travellers'}</span>` : ''}
  <span class="meter"><i style="width:${100*n/(items.length||1)}%"></i></span>
  <span class="stats">${n} of ${items.length} packed · ${todo} to do</span></span>${icon('chevron')}</button>`);
  });
- return `<button class="daily-link" data-page="daily"><span>${icon('basket')}</span>Daily shopping${pending?`<small>${pending} to buy</small>`:''}${icon('chevron')}</button>
- <div class="home-title"><h1>Your trips</h1><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>
- ${mine.join('')||'<p class="muted">Create a trip to start packing.</p>'}`;
+ return `<div class="home-title"><h1>Your trips</h1><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>
+ ${mine.join('')||'<p class="empty">No upcoming trips. Tap New trip to start planning.</p>'}
+ ${completed.length ? `<details class="past-trips" ${app.querySelector('.past-trips[open]')?'open':''}><summary>Completed trips (${completed.length})</summary>${completed.reverse().join('')}</details>` : ''}`;
 }
 function tripHeader(t){
  return `<header class="trip-bar">
@@ -412,7 +417,7 @@ function tripHeader(t){
  <button class="icon-button edit-trip" data-action="dates" aria-label="Edit trip" title="Edit trip">${icon('edit')}</button></header>`;
 }
 function render(focus) {
-  const home = ['trips','daily','guides','family'].includes(page);
+  const home = ['trips','daily','guides','family','account'].includes(page);
   const disclosure = app.querySelector('details[data-completed-list]');
   if (disclosure) {
     const key = disclosure.dataset.completedList;
@@ -420,29 +425,33 @@ function render(focus) {
     else openCompletedLists.delete(key);
   }
   const openTasks = taskCount();
+  const trip = currentTrip();
+  const showMeals = trip?.mealGroups?.length || page === 'meals';
   const sections = home ? [
     ['trips','Home','home'], ['daily','Daily shop','basket'], ['guides','Guides','book'], ['family','Family','people'],
   ] : [
     ['trips','Home','home'], ['packing','Packing','bag'], ['todo','To-do','todo'], ['shopping','Shopping','basket'],
+    ...(showMeals ? [['meals','Meals','meals']] : []),
   ];
   const nav = sections.map(([key, label, symbol]) => `<button data-page="${key}" ${(page === 'tasks' ? 'todo' : page) === key ? 'aria-current="page"' : ''}
     ${key === 'todo' && openTasks ? `aria-label="To-do, ${openTasks} open"` : ''}>${icon(symbol)}${label}
     ${key === 'todo' ? `<span id="task-badge" class="task-badge" aria-hidden="true" ${openTasks ? '' : 'hidden'}>${openTasks}</span>` : ''}</button>`).join('');
-  const trip = currentTrip();
   const firstTrip = page === 'packing' && !trip;
-  const pages = { trips: tripHome, daily: shoppingPage, packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage };
+  const pages = { trips: tripHome, daily: shoppingPage, packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage, account: accountPage, meals: () => mealsPage(trip) };
   const combined = page === 'todo' || page === 'tasks';
   const switcher = combined ? `<div class="pack-switch todo-switch" role="group" aria-label="To-do views">
     <button data-page="todo" aria-pressed="${page==='todo'}">Trip to-dos</button>
     <button data-page="tasks" aria-pressed="${page==='tasks'}">Tasks</button>
   </div>` : '';
   const body = switcher + pages[page]();
+  const accountButton = `<button class="my-account" data-page="account"><span data-avatar>${avatar()}</span>My account</button>`;
   app.innerHTML = `<div class="layout ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
     <aside class="sidebar"><div class="brand">${pwa ? '<img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt="">' : `<div class="brand-mark">${icon('bag')}</div>`}<div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
-      <nav class="nav" aria-label="Main navigation">${nav}</nav>
+      <div class="phone-account">${accountButton}</div>
+      <nav class="nav ${!home && showMeals ? 'with-meals':''}" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Family connected' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main>${!home && trip ? tripHeader(trip) : ''}${body}</main>
+    <main><div class="wide-account">${accountButton}</div>${!home && trip ? tripHeader(trip) : ''}${body}</main>
   </div>`;
   const art = app.querySelector('.hero-photo');
   if (art) {
@@ -455,8 +464,9 @@ function render(focus) {
     else art.addEventListener('error', useSuitcase, { once: true });
   }
   if (firstTrip) bindTripForm(app.querySelector('#first-trip'));
+  loadProfile();
+  if (page === 'account') showAccountEmail();
   if (page === 'family') {
-    showAccountEmail();
     if (app.querySelector('[data-family-people]')) {
       familyPeople().then(() => renderFamilyPeople()).catch(() => renderFamilyPeople('Couldn’t load family members. Try again when connected.'));
     }
@@ -747,9 +757,68 @@ function installCard() {
     <p class="muted list-foot" data-install-help role="status" hidden></p></section>`;
 }
 
+let profileOwner, profilePhoto = '', profileVersion = 0;
+function avatar() {
+  const photo = profileOwner === cloud.user() ? profilePhoto : '';
+  return photo && tripPicture(photo).startsWith('data:image/jpeg') ? `<img alt="" src="${escapeHtml(photo)}">` : icon('person');
+}
+
+function loadProfile() {
+  const user = cloud.user();
+  if (profileOwner === user) return;
+  profileOwner = user;
+  profilePhoto = '';
+  const version = ++profileVersion;
+  if (!user) return;
+  cloud.profile().then(photo => {
+    if (user !== cloud.user() || version !== profileVersion) return;
+    profilePhoto = photo;
+    for (const field of app.querySelectorAll('[data-avatar]')) field.innerHTML = avatar();
+    const remove = app.querySelector('[data-action="remove-photo"]');
+    if (remove) remove.hidden = !photo;
+  }).catch(() => { if (version === profileVersion) profileOwner = undefined; });
+}
+
+async function updatePhoto(file) {
+  const user = cloud.user();
+  if (!user) return;
+  const version = ++profileVersion;
+  const controls = app.querySelectorAll('[data-photo-file],[data-action="remove-photo"]');
+  controls.forEach(el => el.disabled = true);
+  try {
+    const photo = file ? await thumbnail(file, 160, 160) : '';
+    if (user !== cloud.user() || version !== profileVersion) return;
+    await cloud.saveProfile(user, photo);
+    if (user !== cloud.user() || version !== profileVersion) return;
+    profileOwner = user;
+    profilePhoto = photo;
+    if (page === 'account') render();
+    notify(photo ? 'Profile photo saved.' : 'Profile photo removed.');
+  } catch {
+    notify('Couldn’t update your photo. Check your connection or try another image.');
+  } finally { controls.forEach(el => el.disabled = false); }
+}
+
+function accountPage() {
+  if (!cloud.user() || passwordView || !accountReady) return familyPage();
+  return `<h1 class="page-title">My account</h1><div class="stack subpage">
+    ${accountCard()}
+    ${accountMessage ? `<p role="status">${escapeHtml(accountMessage)}</p>` : ''}
+    <section class="card"><h2>Family access</h2>
+      <p class="list-foot">${membership ? membership.role === 'owner' ? 'Family owner' : 'Family member' : 'No family connected'}</p>
+      ${membership ? `<p class="muted">${canManageTasks() ? 'You can assign tasks on shared trips.' : 'You can complete tasks assigned to you.'}</p>` : ''}
+      <button class="button list-foot" data-page="family">${icon('people')} Open Family</button>
+    </section>
+    ${membership ? `<section class="card"><h2>Notifications</h2>${window.LittleLuggagePush?.controls() || '<p>Notifications aren’t available on this device.</p>'}</section>` : ''}
+    ${installCard()}</div>`;
+}
+
 function accountCard() {
   if (!cloud.user() || passwordView === 'reset') return '';
-  return `<section class="card"><h2>My account</h2>
+  return `<section class="card"><div class="photo-tools"><span data-avatar>${avatar()}</span>
+    <div><label class="button photo-button">Choose photo<input type="file" accept="image/*" data-photo-file aria-label="Choose profile photo"></label>
+    <button type="button" class="text-button" data-action="remove-photo" ${profilePhoto ? '' : 'hidden'}>Remove photo</button>
+    <small>Only visible to you</small></div></div>
     <p class="list-foot"><strong>Email address</strong><br><span data-account-email>${escapeHtml(cloud.email() || 'Checking your email…')}</span></p>
     <div class="account-actions list-foot">
       <button type="button" class="button" data-action="change-password">Change password</button>
@@ -805,7 +874,7 @@ function passwordForm() {
 
 function familyPage() {
   const email = '<label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>';
-  let body;
+  let body, sharing = '';
   if (!accountReady) body = '<p>Checking your account…</p>';
   else if (passwordView === 'reset') {
     body = `<h2>Choose a new password</h2>
@@ -841,23 +910,27 @@ function familyPage() {
       <form class="list-foot" data-account="join"><label>Invite code<input name="code" maxlength="64" required value="${escapeHtml(inviteCode)}"></label><button class="button" type="submit">Join with code</button></form>`;
   } else {
     const canImport = load().trips.some(trip => !trip.sample && !data.trips.some(shared => shared.id === trip.id));
-    body = `<h2>Your family</h2><p class="muted">Only people added to a trip can see it. Choose travellers in New trip or Edit trip.</p>
-      ${window.LittleLuggagePush?.controls() ?? ''}
-      ${membership.role === 'owner' ? `<section class="family-members"><h3>Family members</h3>
-        <div data-family-people><p class="muted">Loading family members…</p></div></section>
-        <form class="list-foot" data-account="invite"><h3>Invite a family member</h3>${email}
+    body = `<h2>Family members</h2>
+      <div class="family-person"><span data-avatar>${avatar()}</span><div><strong>You</strong><small>${membership.role === 'owner'?'Owner':'Member'}</small></div></div>
+      ${canManageTasks() ? '<div data-family-people><p class="muted">Loading family members…</p></div>' : '<p class="muted">The family owner manages invitations and permissions.</p>'}
+      ${membership.role === 'owner' ? `<details class="invite-panel" ${accountMessage && !inviteLink ? 'open':''}><summary>${icon('plus')} Invite a family member</summary>
+        <form class="list-foot" data-account="invite">${email}
         <label>Name <small>Optional</small><input name="memberName" maxlength="50" placeholder="e.g. Darren"></label>
         ${familyTaskPermissionField()}
-        <button class="button" type="submit">Create invite</button></form>` : ''}
+        <button class="button" type="submit">Create invite</button></form></details>` : ''}
       ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your family member. It’s valid for one hour and works after they confirm their email.</p>
         <button class="button primary list-foot" data-action="share-invite">Share invite</button>
         <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
-      ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}`;
+      `;
+    sharing = `<section class="card"><h2>Sharing trips</h2>
+      <p class="list-foot">Only selected travellers see a trip. Use the pencil beside a trip’s name to choose who’s going.</p>
+      ${canImport ? '<button class="button list-foot" data-action="import-trips">Copy trips from this device</button>' : ''}
+      </section>`;
   }
-  return `<h1 class="page-title">Family packing</h1><div class="stack subpage">${accountCard()}<section class="card">
+  return `<h1 class="page-title">${page==='account'?'My account':'Family'}</h1><div class="stack subpage"><section class="card">
     ${body}
     ${accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
-  </section>${installCard()}</div>`;
+  </section>${sharing}${page==='account'?installCard():''}</div>`;
 }
 
 function familyTaskPermissionField(enabled = false) {
@@ -866,14 +939,14 @@ function familyTaskPermissionField(enabled = false) {
 
 function renderFamilyPeople(error) {
   const target = app.querySelector('[data-family-people]');
-  if (!target || membership?.role !== 'owner') return;
-  const people = knownFamilyPeople().filter(person => person.role === 'member');
+  if (!target || !canManageTasks()) return;
+  const people = knownFamilyPeople().filter(person => person.user_id !== cloud.user());
   target.innerHTML = people.length ? people.map(person => `
-    <div class="family-person"><div><strong>${escapeHtml(familyPersonName(person))}</strong>
+    <div class="family-person"><span class="member-avatar">${icon('person')}</span><div><strong>${escapeHtml(familyPersonName(person))}</strong>
       ${person.display_name ? `<small>${escapeHtml(person.email)}</small>` : ''}
-      <small>${person.task_access ? 'Can select family on own trips and manage tasks on shared trips' : 'Can view and complete their own tasks'}</small></div>
-      <button type="button" class="button" data-edit-person="${escapeHtml(person.user_id)}"
-        aria-label="Permissions for ${escapeHtml(familyPersonName(person))}">Permissions</button></div>`).join('')
+      <small>${person.role === 'owner' ? 'Owner' : person.task_access ? 'Can manage tasks' : 'Own tasks only'}</small></div>
+      ${membership.role==='owner' ? `<button type="button" class="button" data-edit-person="${escapeHtml(person.user_id)}"
+        aria-label="Permissions for ${escapeHtml(familyPersonName(person))}">Permissions</button>` : ''}</div>`).join('')
     : `<p class="muted">${escapeHtml(error || 'Invited family members appear here once they join.')}</p>`;
 }
 
@@ -956,6 +1029,7 @@ app.addEventListener('submit', event => {
           await connectFamily();
           if (linkedTrip) await openLinkedTrip();
           if (linkedTask && membership) page = 'tasks';
+          if (inviteCode && !membership) selectPage('family');
         }
         break;
       }
@@ -1334,6 +1408,7 @@ function datesForm(trip, startReturn = false) {
       showReturnList(trip);
       return;
     }
+    if (page === 'meals' && !trip.mealGroups?.length) selectPage('packing');
     finish('Trip saved.');
   }, { label: startReturn ? 'Open return list' : 'Save trip' });
   if (!startReturn) bindExtras(form, trip);
@@ -1544,6 +1619,7 @@ app.addEventListener('click', event => {
   if (next.editPerson) editFamilyPerson(next.editPerson);
   if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(next.editShopping);
   if (next.action === 'add-shop') shopForm();
+  if (next.action === 'remove-photo') updatePhoto(null);
   if (next.action === 'new') tripForm();
   if (next.action === 'reuse') useChecklist(trip);
   if (next.action === 'save-checklist') saveChecklistForm(trip);
@@ -1623,6 +1699,12 @@ app.addEventListener('click', event => {
 });
 
 app.addEventListener('change', event => {
+  if (event.target.hasAttribute('data-photo-file')) {
+    const file = event.target.files[0];
+    if (file) updatePhoto(file);
+    event.target.value = '';
+    return;
+  }
   if (event.target.dataset.taskComplete) return completeTripTask(event.target);
   if (event.target.hasAttribute('data-shopping-shop')) {
     selectedShop = event.target.value;
@@ -1730,6 +1812,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
 });
 editor.addEventListener('close', showLinkedTask);
 function syncFamily() {
+  if (page === 'trips' && calendarDate() !== homeDay && !editor.open) render();
   syncShared();
   syncTasks();
 }

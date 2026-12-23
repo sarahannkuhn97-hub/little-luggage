@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const js = name=>readFileSync('app/'+name+'.js','utf8');
+const pack=js('packing');
+let n=0;
+const ctx={document:{addEventListener(){}},id:()=>String(++n),BAG:'baby',PARENT:'parent',DAY:'day',
+  icon:()=>'',escapeHtml:String,tripPicture:()=>'',datesLabel:()=>'',sharedKey:null,cloud:{user:()=>null},
+  app:{querySelector:()=>null}};
+vm.runInNewContext(pack.slice(pack.indexOf('function calendarDate'),pack.indexOf('function itemFromGuide'))+
+  pack.slice(pack.indexOf('let homeDay'),pack.indexOf('function tripHeader'))+
+  js('meals')+js('cloud').slice(js('cloud').indexOf('function mergeTrip')),ctx);
+const today=ctx.calendarDate();
+ctx.data={trips:[{name:'Past',departure:ctx.shift(today,-1),items:[]},
+  {name:'Current',departure:ctx.shift(today,-2),returnDate:today,items:[]},
+  {name:'Upcoming',departure:ctx.shift(today,1),items:[]}]};
+const [upcoming,past]=ctx.tripHome().split('<details');
+assert.match(upcoming,/Current/);
+assert.match(upcoming,/Upcoming/);
+assert.doesNotMatch(upcoming,/Past|Daily shop/);
+assert.match(past,/Completed trips \(1\).*Past/s);
+const base={id:'beach',departure:'2027-06-25',returnDate:'2027-06-28',mealGroups:['family','baby'],items:[]};
+assert.equal(ctx.mealsPage(base).match(/aria-pressed=/g).length,4);
+assert.equal(ctx.mealsPage({...base,returnDate:''}).match(/aria-pressed=/g).length,1);
+const breakfast={id:'a',slot:'breakfast',date:base.departure,group:'baby',name:'Porridge',ingredients:[{name:'Oats'},{name:'Milk',buy:true}]};
+const lunch={...breakfast,id:'b',slot:'lunch',name:'Smoothie',ingredients:[{name:'milk',buy:true}]};
+const local=structuredClone(base),remote=structuredClone(base);
+ctx.updateMeal(local,'a',breakfast);
+ctx.updateMeal(remote,'b',lunch);
+assert.equal(local.items[0].heading,'Groceries');
+assert.equal(local.items[0].needsBuying,false);
+assert.equal(local.items[1].needsBuying,true);
+local.items[1].bought=true;
+const trip=ctx.mergeTrip(base,local,remote);
+assert.equal(trip.meals.length,2);
+assert.equal(trip.items.length,2);
+ctx.updateMeal(trip,'a',null);
+assert.equal(trip.items.length,1);
+assert.equal(trip.items[0].bought,true);
+assert.equal(trip.items[0].packed,false);
+ctx.updateMeal(trip,'b',{...lunch,group:'family',prepared:true});
+assert.equal(trip.items[0].category,'parent');
+assert.equal(trip.items[0].name,'Smoothie');
+assert.equal(trip.items[0].needsBuying,false);
+ctx.updateMeal(trip,'b',null);
+assert.equal(trip.items.length,0);
+console.log('PASS completed trips, meal dates, shared ingredients, buy/pack, concurrent edits and removal');

@@ -47,22 +47,23 @@ function tripExtras(trip = {}) {
     <div class="cover-grid">${choices.map(([label, src]) => `<button type="button" data-cover="${label}" aria-pressed="${tripPicture(trip.cover) === src}"><img src="${src}" alt="">${label}</button>`).join('')}
     <label class="pick-photo">${icon('plus')} Photo<input type="file" accept="image/*" aria-label="Choose your own photo"></label></div>
     <small role="status" data-photo-status></small></fieldset>
+    ${mealOptions(trip)}
     <fieldset class="trip-extra"><legend>Who’s going?</legend>
     <div data-people></div><small>${membership ? 'Only the organiser and selected travellers can see this trip. Newly added travellers with notifications enabled get a phone alert.' : 'Saved on this device. Set up Family from Home to choose other travellers and sync trips.'}</small></fieldset>`;
 }
 
-async function thumbnail(file) {
+async function thumbnail(file, width = 360, height = 324) {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = url;
     await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = 360;
-    canvas.height = 324;
+    canvas.width = width;
+    canvas.height = height;
     const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
     const w = image.width * scale, h = image.height * scale;
-    canvas.getContext('2d').drawImage(image, (360-w)/2, (324-h)/2, w, h);
+    canvas.getContext('2d').drawImage(image, (width-w)/2, (height-h)/2, w, h);
     for (const quality of [.82, .64, .45, .3]) {
       const src = canvas.toDataURL('image/jpeg', quality);
       if (src.length < 48000 && src.startsWith('data:image/jpeg')) return src;
@@ -72,6 +73,7 @@ async function thumbnail(file) {
 }
 
 function bindExtras(form, trip = {}) {
+  bindMealOptions(form);
   const grid = form.querySelector('.cover-grid');
   const file = grid.querySelector('input');
   const status = form.querySelector('[data-photo-status]');
@@ -131,7 +133,7 @@ function bindExtras(form, trip = {}) {
       status.textContent = 'Please reopen the trip form after your account finishes loading.';
       return null;
     }
-    const extras = { cover };
+    const extras = { cover, mealGroups: values.getAll('mealGroup') };
     if (key && !trip.id) Object.assign(extras, { organiser:user, travellers:[user] });
     if (ready && canManageTasks()) {
       extras.organiser = trip.organiser || user;
