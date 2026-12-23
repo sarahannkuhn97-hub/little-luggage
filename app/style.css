@@ -386,3 +386,22 @@ form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; fo
 .trip-bar .trip-title { display:grid; min-width:0; flex:1; margin:0; }
 form .columns:has([name=departure]) { align-items:end; }
 .cover-grid:has(> :nth-child(5):last-child) .pick-photo { grid-column:span 2; }
+
+.reuse-prompt { display:grid; gap:14px; overflow-wrap:anywhere; }
+.reuse-prompt button { min-height:46px; }
+dialog:has(.reuse-review) { padding:16px; overflow:hidden; }
+.reuse-review { max-height:min(760px, calc(100dvh - 64px)); grid-template-rows:auto auto auto auto minmax(0,1fr) auto; gap:7px; }
+.reuse-review h2,.reuse-prompt h2 { font-size:1.65rem; }
+.reuse-review > * { min-width:0; overflow-wrap:anywhere; }
+.reuse-count { display:flex; align-items:center; justify-content:space-between; }
+.reuse-items { overflow:auto; overscroll-behavior:contain; border-bottom:1px solid var(--line); }
+.reuse-items h3 { position:sticky; top:0; background:var(--moss); color:white; padding:9px 12px; border-radius:10px; font-size:1.2rem; }
+.reuse-items h4 { margin:10px 4px 2px; color:var(--moss); }
+.reuse-items .check { padding:7px 4px; border-bottom:1px solid var(--line); scroll-margin-top:48px; }
+.reuse-review .actions .primary { flex:1; }
+.reuse-review .primary:disabled { opacity:.5; }
+@media(max-height:520px) {
+  dialog:has(.reuse-review) { overflow:auto; }
+  .reuse-review { max-height:none; grid-template-rows:auto; }
+  .reuse-items { max-height:55dvh; }
+}

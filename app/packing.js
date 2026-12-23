@@ -472,6 +472,8 @@ function packingPage(trip) {
       ${data.trips.length ? tripList() : ''}</div>`;
   }
   return `${checklist(trip)}
+    ${mode !== 'back' && !trip.items.length && !trip.shopping?.length && savedChecklists().some(t => t.id !== trip.id)
+      ? '<footer class="checklist-save"><button class="button" data-action="reuse">Use your checklist</button></footer>' : ''}
     ${mode !== 'back' && (trip.items.length || trip.shopping?.length) && !trip.sample ? `<footer class="checklist-save">
       ${trip.savedChecklist ? `<small>Saved as “${escapeHtml(trip.savedChecklist.name)}”</small>` : ''}
       <button class="button" id="save-checklist" data-action="save-checklist">${trip.savedChecklist ? 'Update saved checklist' : 'Save checklist'}</button>
@@ -1056,22 +1058,141 @@ function saveChecklistForm(trip) {
   form.elements.checklistName.oninput = () => form.elements.checklistName.setCustomValidity('');
 }
 
+function packingSuggestions(trip) {
+  const guideItems = trip.type === 'hospital' ? HOSPITAL : [...TRAVEL, ...(AGES[trip.age] ?? AGES.other).items];
+  return guideItems.map(itemFromGuide);
+}
+
+function continueSharedNote(trip) {
+  if (!sharedNoteDraft) return;
+  openQuickAdd(trip, undefined, sharedNoteDraft);
+  sharedNoteDraft = '';
+}
+
+function checklistRows(saved) {
+  return [
+    ...(saved.items ?? []).map(item => ({ item, section: item.category, heading: packingHeading(item) })),
+    ...(saved.shopping ?? []).map(item => ({ item, section: 'shopping', heading: '' })),
+  ];
+}
+
+function checklistGroups(rows) {
+  return Object.entries({ ...categories, shopping: 'Shopping' }).map(([section, title]) => {
+    const groups = new Map();
+    rows.forEach(({item, section: key, heading}, index) => {
+      if (key !== section) return;
+      if (!groups.has(heading)) groups.set(heading, []);
+      groups.get(heading).push(`<label class="check"><input type="checkbox" name="include" value="${index}" checked>
+        <span>${item.quantity > 1 ? escapeHtml(item.quantity) + ' × ' : ''}${escapeHtml(item.name)}${item.needsBuying ? '<small> · To buy</small>' : ''}</span></label>`);
+    });
+    if (!groups.size) return '';
+    return `<section><h3>${title}</h3>${[...groups].map(([heading, labels]) =>
+      `${heading ? `<h4>${escapeHtml(heading)}</h4>` : ''}${labels.join('')}`).join('')}</section>`;
+  }).join('');
+}
+
+function applyChecklist(trip, rows, selected) {
+  rows.forEach(({item, section}, index) => {
+    if (!selected.has(String(index))) return;
+    if (section === 'shopping') {
+      (trip.shopping ??= []).push({ id: id(), name:item.name, quantity:item.quantity, bought:false });
+    } else {
+      const {name, category, heading, quantity, timing, note, returnable, needsBuying} = item;
+      trip.items.push({ id:id(), name, category, heading, quantity, timing, note, returnable,
+        needsBuying:!!needsBuying, packed:false, bought:false });
+    }
+  });
+}
+
+function useChecklist(trip) {
+  const key = sharedKey;
+  const sources = savedChecklists().filter(source => source.id !== trip.id);
+  const target = () => key === sharedKey && currentTrip()?.id === trip.id ? currentTrip() : null;
+  const close = message => {
+    const current = target();
+    editor.close();
+    render();
+    if (message) notify(message);
+    if (current) continueSharedNote(current);
+  };
+  function prompt() {
+    editor.classList.remove('quick-add-dialog');
+    editor.innerHTML = `<div class="reuse-prompt">
+      <h2 id="dialog-title">Use your checklist</h2>
+      <p>Do you want to use one of your saved checklists for <strong>${escapeHtml(trip.name)}</strong>?</p>
+      <button class="button primary" data-choose>Yes, choose a checklist</button>
+      <button class="button" data-suggest>Use packing suggestions</button>
+      <button class="text-button" data-empty>No, start empty</button></div>`;
+    editor.querySelector('[data-choose]').onclick = () => review(sources[0]);
+    editor.querySelector('[data-empty]').onclick = () => close();
+    editor.querySelector('[data-suggest]').onclick = () => {
+      const current = target();
+      if (!current) return close('Open the trip again to add suggestions.');
+      current.items.push(...packingSuggestions(current));
+      save();
+      close('Packing suggestions added.');
+    };
+    if (!editor.open) editor.showModal();
+    editor.querySelector('[data-choose]').focus();
+  }
+
+  function review(source) {
+    const saved = source.savedChecklist;
+    const rows = checklistRows(saved);
+    editor.innerHTML = `<form class="reuse-review">
+      <h2 id="dialog-title">Use your checklist</h2>
+      <label>Saved checklist<select name="source">${sources.map((entry,i) =>
+        `<option value="${i}" ${entry === source ? 'selected' : ''}>${escapeHtml(entry.savedChecklist.name)} · ${escapeHtml(formatDate(entry.departure, {day:'numeric', month:'short', year:'numeric'}))}</option>`).join('')}</select></label>
+      <p class="muted">Untick anything you don’t need for ${escapeHtml(trip.name)}.</p>
+      <div class="reuse-count"><label class="check"><input type="checkbox" data-all checked>Select all</label><small aria-live="polite"></small></div>
+      <div class="reuse-items">${checklistGroups(rows)}</div>
+      <div class="actions"><button type="button" class="button" data-back>Back</button>
+        <button type="submit" class="button primary">Save</button></div></form>`;
+    const form = editor.querySelector('form');
+    const all = form.querySelector('[data-all]');
+    const boxes = [...form.querySelectorAll('[name=include]')];
+    function update() {
+      const count = boxes.filter(box => box.checked).length;
+      all.checked = count === boxes.length;
+      all.indeterminate = count > 0 && count < boxes.length;
+      form.querySelector('[aria-live]').textContent = `${count} of ${boxes.length} selected`;
+      form.querySelector('[type=submit]').disabled = count === 0;
+    }
+    all.onchange = () => { for (const box of boxes) box.checked = all.checked; };
+    form.onchange = update;
+    form.elements.source.onchange = event => review(sources[event.target.value]);
+    form.querySelector('[data-back]').onclick = prompt;
+    bindSubmit(form, values => {
+      const current = target();
+      const latest = savedChecklists().find(entry => entry.id === source.id);
+      if (!current || JSON.stringify(latest?.savedChecklist) !== JSON.stringify(saved)) {
+        return close('This checklist changed or is unavailable. Please choose again.');
+      }
+      const selected = new Set(values.getAll('include'));
+      if (!selected.size) return;
+      applyChecklist(current, rows, selected);
+      save();
+      close(`Added ${selected.size} ${selected.size === 1 ? 'item' : 'items'} to ${current.name}.`);
+    });
+    update();
+    form.elements.source.focus();
+  }
+  if (sources.length) prompt();
+  else continueSharedNote(trip);
+}
+
+
 function tripFields(template) {
   const hospital = template === 'hospital';
-  const saved = template ? [] : savedChecklists();
+  const offerSaved = savedChecklists().length > 0;
   const dates = `<div class="columns"><label><span data-departure-label>${hospital ? 'Due date' : 'Departure date'}</span><input type="date" name="departure" required></label>
     <label><span>Return date <small>(optional)</small></span><input type="date" name="returnDate"></label></div>`;
-  return `${saved.length ? `<label>Use a saved checklist<select name="savedChecklist">
-    <option value="">Start with a new checklist</option>
-    ${saved.map(trip => {
-      const count = trip.savedChecklist.items.length + (trip.savedChecklist.shopping?.length ?? 0);
-      return `<option value="${escapeHtml(trip.id)}">${escapeHtml(trip.savedChecklist.name)} · ${count} ${count === 1 ? 'item' : 'items'}</option>`;
-    }).join('')}
-    </select></label>` : ''}
+  return `
   <label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
   <label>Trip type<select name="type">${selectOptions({ travel: 'Travel', hospital: 'Hospital bag' }, hospital ? 'hospital' : 'travel')}</select></label>${dates}
   <label data-age>Baby’s age on the trip<select name="age">${selectOptions(Object.fromEntries(Object.entries(AGES).map(([key, age]) => [key, age.label])), AGES[template] ? template : '1')}</select></label>
-  <label class="check" data-starter><input name="starter" type="checkbox" checked> Add packing suggestions</label>${tripExtras()}`;
+  ${offerSaved ? '<p class="muted">Choose a saved checklist or packing suggestions after creating your trip.</p>' :
+    '<label class="check"><input name="starter" type="checkbox" checked> Add packing suggestions</label>'}${tripExtras()}`;
 }
 
 function createTrip(values, form) {
@@ -1081,26 +1202,17 @@ function createTrip(values, form) {
     form.elements.name.reportValidity();
     return;
   }
-  const source = data.trips.find(trip => trip.id === values.get('savedChecklist'));
-  if (values.get('savedChecklist') && !source?.savedChecklist) {
-    notify('This checklist is unavailable. Choose another checklist.');
-    return;
-  }
-  const suggestions = type === 'hospital' ? HOSPITAL : [...TRAVEL, ...(AGES[age] ?? AGES.other).items];
-  const items = source ? source.savedChecklist.items.map(item => ({ ...item, id: id(), packed: false }))
-    : starter ? suggestions.map(itemFromGuide) : [];
   const extras = form.readExtras(values);
   if (!extras) return;
-  const trip = { ...extras, id: id(), name: name.trim(), type, age, departure, returnDate, items, returning: null };
-  if (source?.savedChecklist.shopping?.length) {
-    trip.shopping = source.savedChecklist.shopping.map(item => ({ ...item, id: id(), bought: false }));
-  }
+  const trip = { ...extras, id: id(), name: name.trim(), type, age, departure, returnDate, items: [], returning: null };
+  const offerSaved = savedChecklists().length > 0;
+  if (!offerSaved && starter) trip.items = packingSuggestions(trip);
   data.trips.unshift(trip);
   navigateToTrip(trip);
-  notify('Trip created.');
-  if (sharedNoteDraft) {
-    openQuickAdd(trip, undefined, sharedNoteDraft);
-    sharedNoteDraft = '';
+  if (offerSaved) useChecklist(trip);
+  else {
+    notify('Trip created.');
+    continueSharedNote(trip);
   }
 }
 
@@ -1113,17 +1225,6 @@ function bindTripForm(form) {
     form.querySelector('[data-departure-label]').textContent = hospital ? 'Due date' : 'Departure date';
   };
   form.elements.type.onchange = update;
-  const saved = form.elements.savedChecklist;
-  if (saved) saved.onchange = () => {
-    const source = data.trips.find(trip => trip.id === saved.value);
-    form.querySelector('[data-starter]').hidden = Boolean(saved.value);
-    form.elements.starter.disabled = Boolean(saved.value);
-    if (source) {
-      form.elements.type.value = source.type;
-      form.elements.age.value = AGES[source.age] ? source.age : 'other';
-    }
-    update();
-  };
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
   update();
   dateLimits(form);
@@ -1377,6 +1478,7 @@ app.addEventListener('click', event => {
   if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(next.editShopping);
   if (next.action === 'add-shop') shopForm();
   if (next.action === 'new') tripForm();
+  if (next.action === 'reuse') useChecklist(trip);
   if (next.action === 'save-checklist') saveChecklistForm(trip);
   if (next.action === 'change-password') passwordForm();
   if (next.action === 'assign-tasks') assignTasksForm(button);
