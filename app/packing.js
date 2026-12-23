@@ -410,10 +410,7 @@ function tripHeader(t){
  <img class="trip-thumb" alt="" src="${tripPicture(t.cover)}">
  <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>
  <details class="trip-options"><summary aria-label="Trip options">•••</summary><div>
- <small>${t.type==='hospital'?'Hospital bag':'Baby’s age guide · '+escapeHtml(AGES[t.age]?.label||'Other age')}</small>
- <button data-action="dates">Edit trip</button>
- ${page==='packing'?`<button data-item-notes="notes">${showNotes?'Hide':'Show'} item notes</button>`:''}
- <button data-action="new">New trip</button></div></details></header>`;
+ <button data-action="dates">${icon('edit')} Edit trip</button></div></details></header>`;
 }
 function render(focus) {
   const home = ['trips','daily','guides','family'].includes(page);
@@ -489,15 +486,6 @@ function completedList(key, label, rows, className) {
   </details>` : '';
 }
 
-let showNotes=false;
-document.addEventListener('click',event=>{
- const b=event.target.closest('[data-item-notes]');
- if(!b)return;
-
- showNotes=!showNotes;
- render();
- app.querySelector('.trip-options summary')?.focus({preventScroll:true});
-});
 let packView=BAG;
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-pack-view]');
@@ -532,7 +520,7 @@ function checklist(trip) {
     const control = assigned ? `data-checklist-task="${itemId}" data-task-complete="${itemId}"
       ${task && task.assigned_to === cloud.user() && !completingTasks.has(item.id) ? '' : 'disabled'}` : `data-item="${itemId}"`;
     return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${itemId}" ${control} ${checked ? 'checked' : ''}>
-      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note && (showNotes || item.category===TODO) ? `<small>${escapeHtml(item.note)}</small>` : ''}</span>
+      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note && item.category===TODO ? `<small>${escapeHtml(item.note)}</small>` : ''}</span>
       ${assigned ? `<span class="todo-assignee-description" data-assignee-label="${number}">Assigned to ${escapeHtml(checklistAssigneeName(item.assignedTo, number))}</span>` : ''}</label>
       ${assigned ? marker(number) : ''}
       ${returning ? '' : `${assigned ? '' : `<span class="timing">${timings[item.timing]}</span>`}
@@ -1349,7 +1337,6 @@ function navigateToTrip(trip) {
   data.active = trip.id;
   guide=trip.type==='hospital'?'hospital':trip.age;
   packView=BAG;
-  showNotes=false;
   selectPage('packing');
   mode = 'out';
   refreshReturnItems(trip);
@@ -1396,7 +1383,10 @@ app.addEventListener('click', event => {
   if (next.action === 'assign-tasks') assignTasksForm(button);
   if (next.action === 'task-notifications') window.LittleLuggagePush?.toggle(button);
   if (next.action === 'guide-new') tripForm(guide);
-  if (next.action === 'dates') datesForm(trip);
+  if (next.action === 'dates') {
+    button.closest('details')?.removeAttribute('open');
+    datesForm(trip);
+  }
   if (next.action === 'add') openQuickAdd(trip, next.category);
   if (next.action === 'toggle-heading') {
     const key = headingKey(trip, page !== 'todo' && mode === 'back', next.category, next.heading);

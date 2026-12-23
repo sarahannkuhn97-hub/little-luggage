@@ -342,8 +342,9 @@ form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; fo
 .back-trips svg{transform:rotate(180deg)}
 .trip-options{position:relative}
 .trip-options summary{list-style:none;display:grid;place-items:center;width:44px;letter-spacing:2px}
-.trip-options div{position:absolute;top:100%;right:0;z-index:6;display:grid;padding:14px;background:var(--white);box-shadow:0 5px 22px #302b2326;border-radius:12px;width:215px}
-.trip-options button{text-align:left}
+.trip-options div{position:absolute;top:100%;right:0;z-index:6;display:grid;padding:5px;background:var(--white);box-shadow:0 5px 22px #302b2326;border-radius:12px;width:145px}
+.trip-options button{display:flex;align-items:center;gap:9px;padding:0 12px;min-height:44px;border-radius:8px}
+.trip-options button:hover{background:var(--tint)}
 .trip-title{flex-wrap:wrap;gap:4px 8px;margin:0 2px 14px}
 .trip-title h1{font-size:24px}
 .trip-title span{color:var(--muted);font-size:13px}
