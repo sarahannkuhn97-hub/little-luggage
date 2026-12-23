@@ -542,7 +542,7 @@ html.pull-enabled { overscroll-behavior-y:contain }
   display:flex; flex-direction:column; justify-content:center; align-items:center;
   color:#355531; transition:opacity .18s ease; animation:welcome-failsafe .2s 6s forwards;
 }
-#welcome img,#welcome svg { width:min(83vw,46vh,370px); height:auto; margin-bottom:14px }
+#welcome img { width:min(78vw,48vh,350px); height:auto; object-fit:contain; border-radius:20px; box-shadow:0 6px 20px #473d251a; margin-bottom:22px }
 #welcome strong { font:700 clamp(26px,7.4vw,35px)/1.2 Georgia,serif; letter-spacing:-.035em }
 #welcome span { font-weight:550; margin-top:9px; color:#72705a; font-size:.94rem }
 #welcome.leaving { opacity:0; pointer-events:none }

@@ -13,8 +13,8 @@
     setTimeout(() => splash.remove(), reduced ? 0 : 200);
   }
 
-  // Let the fist bump finish on a fast start. Never trap an offline user behind it.
-  const played = new Promise(resolve => {
+  // Give the welcome photo a moment on a fast start. Never trap an offline user behind it.
+  const photoReady = new Promise(resolve => {
     const play = () => setTimeout(resolve, reduced ? 0 : 1550);
     if (!picture || picture.complete) play();
     else {
@@ -22,7 +22,7 @@
       picture.addEventListener('error', resolve, {once:true});
     }
   });
-  window.finishWelcome = () => played.then(close);
+  window.finishWelcome = () => photoReady.then(close);
   setTimeout(close, 4900);
 
   // Standalone installations and Android WebViews may lack browser pull-to-refresh.

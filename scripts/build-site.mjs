@@ -9,7 +9,7 @@ const webFiles = [
   'manifest.webmanifest', 'install.js', 'push.js', 'service-worker.js',
   'icons/boy-and-suitcase-oat-192.png', 'icons/boy-and-suitcase-oat-512.png', 'icons/boy-and-suitcase-oat-maskable-512.png',
 ];
-const appFiles = ['index.html', 'style.css', 'loading.js', 'buddies.svg', 'cloud.js', 'guides.js', 'tasks.js', 'trip-options.js', 'meals.js', 'packing.js', 'quick-add.js', 'suitcase.webp'];
+const appFiles = ['index.html', 'style.css', 'loading.js', 'picnic.webp', 'cloud.js', 'guides.js', 'tasks.js', 'trip-options.js', 'meals.js', 'packing.js', 'quick-add.js', 'suitcase.webp'];
 const files = new Map(await Promise.all(
   [...appFiles.map(file => ['app', file]), ...webFiles.map(file => ['web', file])]
     .map(async ([folder, file]) => [file, await readFile(join(root, folder, file))]),
@@ -30,8 +30,6 @@ async function emit(path, contents) {
 }
 
 let html = files.get('index.html').toString('utf8')
-  // Inline the scene so each navigation starts a fresh animation timeline.
-  .replace(/<img src="buddies\.svg"[^>]*>/, () => files.get('buddies.svg').toString('utf8'))
   .replace('<script defer src="cloud.js">', '<script defer src="install.js"></script>\n  <script defer src="push.js"></script>\n  <script defer src="cloud.js">')
   .replace('</head>', `  <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/boy-and-suitcase-oat-192.png">
@@ -44,9 +42,9 @@ let html = files.get('index.html').toString('utf8')
 </body>`);
 
 for (const [file, data] of files) {
-  if (file === 'index.html' || file === 'service-worker.js' || file === 'buddies.svg') continue;
+  if (file === 'index.html' || file === 'service-worker.js') continue;
   const extension = extname(file);
-  const versioned = extension === '.css' || extension === '.js';
+  const versioned = extension === '.css' || extension === '.js' || file === 'picnic.webp';
   const path = versioned ? `assets/${file.slice(0, -extension.length)}.${version}${extension}` : file;
   if (versioned) html = html.replace(`="${file}"`, `="${path}"`);
   cacheFiles.push(path);
