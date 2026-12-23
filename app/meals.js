@@ -90,11 +90,48 @@ function mealKey(date,group,slot) {
   return [date,group,slot].join('/');
 }
 
-function updateMeal(trip, key, replacement) {
-  const meals = (trip.meals ?? []).filter(m=>m.id !== key);
-  if (replacement) meals.push(replacement);
-  trip.meals = meals;
+function updateMeal(trip, key, replacement, dates = replacement ? [replacement.date] : []) {
+  const days = new Set(dates);
+  const meals = trip.meals ?? [];
+  if (!replacement) trip.meals = meals.filter(m=>m.id!==key);
+  else {
+    const {start,end} = mealRange(trip);
+    const targets = new Set();
+    for (const day of days) {
+      if (day!==replacement.date && (day<start || day>end)) return false;
+      targets.add(day===replacement.date ? key : mealKey(day,replacement.group,replacement.slot));
+    }
+    if (!days.size || meals.some(m=>m.id!==key && targets.has(m.id))) return false;
+    trip.meals = meals.filter(m=>!targets.has(m.id));
+    for (const day of days) {
+      const id = day===replacement.date ? key : mealKey(day,replacement.group,replacement.slot);
+      trip.meals.push({...replacement,id,date:day,ingredients:replacement.ingredients.map(i=>({...i}))});
+    }
+  }
   reconcileGroceries(trip);
+  return true;
+}
+
+function mealDayPicker(trip,date,group,slot) {
+  const {start,end} = mealRange(trip);
+  if (start===end || date<start || date>end) return '';
+  const planned = new Map((trip.meals ?? []).filter(m=>m.slot===slot && m.group===group).map(m=>[m.date,m.name]));
+  const days = [];
+  // Bound the rendered choices even if a return year was mistyped.
+  const limited = Date.parse(end)-Date.parse(start)>365*86400000;
+  const first = limited && shift(date,-182)>start ? shift(date,-182) : start;
+  for (let d=first; d<=end && days.length<366; d=shift(d,1)) {
+    const taken = d!==date && planned.has(d);
+    days.push(`<label class="check"><input type="checkbox" name="mealDay" value="${d}" ${d===date?'checked':''} ${taken?'disabled':''}>
+      <span>${formatDate(d,{weekday:'short',day:'numeric',month:'short'})}${taken?`<small>${escapeHtml(planned.get(d))}</small>`:''}</span></label>`);
+    if (d===end) break;
+  }
+  return `<fieldset class="meal-days"><legend>Which days?</legend>
+    ${limited?'<small>Showing up to a year of dates. Open another day in Meals to change the range.</small>':''}
+    <div class="day-actions"><span data-count></span><button type="button" class="text-button" data-all-days>Select all available</button></div>
+    <div class="day-options">${days.join('')}</div>
+    ${planned.size>Number(planned.has(date))?'<small>Days with another meal are already planned.</small>':''}
+    </fieldset>`;
 }
 
 function reconcileGroceries(trip) {
@@ -149,14 +186,20 @@ function mealForm(trip, {date,group,slot}) {
   const meal = trip.meals?.find(m=>m.id===key);
   const prepared = meal?.prepared ?? true;
   const account = sharedKey;
-  function commit(next) {
+  const picker = mealDayPicker(trip,date,group,slot);
+  const range = [trip.departure,trip.returnDate];
+  function commit(next,days) {
     const current = currentTrip();
     if (account!==sharedKey || current?.id!==trip.id || !current.mealGroups?.includes(group) ||
+        current.departure!==range[0] || current.returnDate!==range[1] ||
         JSON.stringify(current.meals?.find(m=>m.id===key))!==JSON.stringify(meal)) {
       editor.close(); render(); notify('The meal plan changed. Please reopen it.'); return;
     }
     const copy = structuredClone(current);
-    updateMeal(copy,key,next);
+    if (!updateMeal(copy,key,next,days)) {
+      form.querySelector('[role=status]').textContent = 'A selected day already has a meal. Reopen the plan to see the changes.';
+      return;
+    }
     const json = JSON.stringify(copy).replace(/"(?:[^"\\]|\\.)*"|[,:]/g, token=>token.length===1?token+' ':token);
     if (sharedKey && new TextEncoder().encode(json).length>256000) {
       form.querySelector('[role=status]').textContent = 'This trip is too large. Try a smaller trip picture or fewer ingredients.';
@@ -164,11 +207,13 @@ function mealForm(trip, {date,group,slot}) {
     }
     current.items = copy.items;
     current.meals = copy.meals;
-    finish(next?'Meal saved. Groceries updated.':'Meal removed. Groceries updated.');
+    if (next && !days.includes(date)) mealCursor = {trip:trip.id,date:days[0]};
+    finish(!next?'Meal removed. Groceries updated.':days.length>1?`Meal saved for ${days.length} days. Groceries updated.`:'Meal saved. Groceries updated.');
   }
   const form = openForm(`${mealPeople[group]} · ${mealTypes[slot]}`, `
     <p class="muted">${formatDate(date,{weekday:'long',day:'numeric',month:'long'})}</p>
     <label>Meal<input name="dish" maxlength="100" required placeholder="e.g. Porridge" value="${escapeHtml(meal?.name)}"></label>
+    ${picker}
     <fieldset class="meal-method"><legend>What are you packing?</legend>
       <label class="check"><input type="radio" name="method" value="ready" ${prepared?'checked':''}>Pre-packed meal</label>
       <label class="check"><input type="radio" name="method" value="ingredients" ${prepared?'':'checked'}>Ingredients</label>
@@ -188,7 +233,12 @@ function mealForm(trip, {date,group,slot}) {
         form.querySelector('[role=status]').textContent = !name?'Enter a meal name.':'Add at least one ingredient.';
         return;
       }
-      commit({id:key,date,group,slot,name,prepared,ingredients});
+      const days = picker ? values.getAll('mealDay') : [date];
+      if (!days.length) {
+        form.querySelector('[role=status]').textContent = 'Choose at least one day.';
+        return;
+      }
+      commit({id:key,date,group,slot,name,prepared,ingredients},days);
     }, {label:'Save meal',remove:meal && (()=> {
       const remove = form.querySelector('[data-remove]');
       if (remove.dataset.confirm) commit(null);
@@ -207,6 +257,26 @@ function mealForm(trip, {date,group,slot}) {
     }
   };
   if (meal) form.querySelector('[data-remove]').textContent = 'Remove meal';
+  if (picker) {
+    const boxes = [...form.querySelectorAll('[name=mealDay]:enabled')];
+    const all = form.querySelector('[data-all-days]');
+    const saveButton = form.querySelector('[type=submit]');
+    const refresh = () => {
+      const count = boxes.filter(box=>box.checked).length;
+      form.querySelector('[data-count]').textContent = count+' selected';
+      all.textContent = count===boxes.length ? 'Clear selection' : 'Select all available';
+      saveButton.disabled = !count;
+      saveButton.textContent = count>1 ? `Save for ${count} days` : 'Save meal';
+      if (meal) form.querySelector('[data-remove]').hidden = count!==1 || !boxes.find(box=>box.value===date)?.checked;
+    };
+    all.onclick = () => {
+      const choose = boxes.some(box=>!box.checked);
+      boxes.forEach(box=>box.checked=choose);
+      refresh();
+    };
+    form.querySelector('.day-options').onchange = refresh;
+    refresh();
+  }
   form.onchange = () => {
     const ready = form.elements.method.value==='ready';
     form.querySelector('[data-ingredients]').hidden = ready;

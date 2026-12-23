@@ -477,3 +477,16 @@ form .meal-method input[type=radio] { width:19px; height:19px; min-height:0; pad
   .my-account { font-size:0; gap:0 }
   .family-person .button { padding-inline:7px; font-size:.86rem }
 }
+
+.meal-days { min-width:0; margin:0; padding:0; border:0 }
+.meal-days legend { padding:0; font-weight:650 }
+.day-actions { display:flex; align-items:center; justify-content:space-between; font-size:.92rem; color:var(--muted) }
+.day-actions button { min-height:40px }
+.day-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; max-height:200px; overflow:auto }
+.day-options .check { padding:6px 8px; border:1px solid var(--line); border-radius:10px; cursor:pointer; font-size:.9rem; line-height:1.35 }
+.day-options input { margin:0 }
+.day-options .check:has(:checked) { background:var(--tint); border-color:var(--moss); color:var(--moss); font-weight:700 }
+.day-options .check:has(:disabled) { background:var(--paper); color:var(--muted); cursor:default }
+.day-options small { display:block; overflow-wrap:anywhere }
+.meal-days>small { display:block; margin-top:5px }
+.meal-days~.actions button:disabled { opacity:.55 }
