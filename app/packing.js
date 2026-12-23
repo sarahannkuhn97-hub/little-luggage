@@ -409,8 +409,7 @@ function tripHeader(t){
  return `<header class="trip-bar">
  <img class="trip-thumb" alt="" src="${tripPicture(t.cover)}">
  <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>
- <details class="trip-options"><summary aria-label="Trip options">•••</summary><div>
- <button data-action="dates">${icon('edit')} Edit trip</button></div></details></header>`;
+ <button class="icon-button edit-trip" data-action="dates" aria-label="Edit trip" title="Edit trip">${icon('edit')}</button></header>`;
 }
 function render(focus) {
   const home = ['trips','daily','guides','family'].includes(page);
@@ -1383,10 +1382,7 @@ app.addEventListener('click', event => {
   if (next.action === 'assign-tasks') assignTasksForm(button);
   if (next.action === 'task-notifications') window.LittleLuggagePush?.toggle(button);
   if (next.action === 'guide-new') tripForm(guide);
-  if (next.action === 'dates') {
-    button.closest('details')?.removeAttribute('open');
-    datesForm(trip);
-  }
+  if (next.action === 'dates') datesForm(trip);
   if (next.action === 'add') openQuickAdd(trip, next.category);
   if (next.action === 'toggle-heading') {
     const key = headingKey(trip, page !== 'todo' && mode === 'back', next.category, next.heading);

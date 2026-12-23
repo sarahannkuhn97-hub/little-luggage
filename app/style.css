@@ -336,15 +336,11 @@ form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; fo
 .meter i{display:block;height:100%;background:var(--moss);border-radius:6px}
 .stats{font-weight:600;color:var(--moss);font-size:12px}
 .destination svg,.back-trips svg{width:17px;height:17px}
-.trip-bar{margin:-9px 0 0}
-.back-trips,.trip-options summary,.trip-options button,.direction button{border:0;background:none;color:var(--moss);font-weight:600;min-height:40px;padding:0;cursor:pointer}
+.trip-bar .edit-trip{color:var(--moss);background:var(--tint);border-radius:50%}
+.trip-bar .edit-trip:hover{background:#d5dec4}
+.back-trips,.direction button{border:0;background:none;color:var(--moss);font-weight:600;min-height:40px;padding:0;cursor:pointer}
 .back-trips{display:flex;align-items:center;gap:4px;font-size:14px}
 .back-trips svg{transform:rotate(180deg)}
-.trip-options{position:relative}
-.trip-options summary{list-style:none;display:grid;place-items:center;width:44px;letter-spacing:2px}
-.trip-options div{position:absolute;top:100%;right:0;z-index:6;display:grid;padding:5px;background:var(--white);box-shadow:0 5px 22px #302b2326;border-radius:12px;width:145px}
-.trip-options button{display:flex;align-items:center;gap:9px;padding:0 12px;min-height:44px;border-radius:8px}
-.trip-options button:hover{background:var(--tint)}
 .trip-title{flex-wrap:wrap;gap:4px 8px;margin:0 2px 14px}
 .trip-title h1{font-size:24px}
 .trip-title span{color:var(--muted);font-size:13px}
@@ -365,7 +361,6 @@ form .check { display: flex; align-items: center; min-height: 44px; gap: 8px; fo
 .daily-home .shopping-card .group-header{display:flex}
 .daily-home main{padding:18px 12px}
 @media(min-width:821px){.landing .sidebar{flex-direction:column;justify-content:flex-start}.landing main,.layout main:has(.trip-title){width:100%;max-width:760px;margin-inline:auto}.destination img{width:136px}}
-.trip-options div{z-index:8}
 .trip-title h1{min-width:0}
 
 .home-area main { width:100%; max-width:760px; margin-inline:auto; }
