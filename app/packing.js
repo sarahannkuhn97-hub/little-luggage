@@ -1,6 +1,7 @@
 'use strict';
 
 const ICONS = {
+  home: '<path d="M3 10l9-8 9 8v11h-6v-8H9v8H3Z"/>',
   todo: '<path d="m2 6 2 2 4-5M11 6h11M2 13l2 2 4-5m3 3h11M2 20l2 2 4-5m3 3h11"/>',
   bag: '<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M8 10v8m8-8v8"/>',
   basket: '<path d="M3 10h18l-2 9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2l-2-9Zm4 0 4-7m6 7-4-7M9 14v3m6-3v3"/>',
@@ -350,40 +351,38 @@ function datesLabel(t){
 }
 function tripHome(){
  const pending=loadShops(dailyShoppingKey()).reduce((n,shop)=>n+(shop.shopping ?? []).filter(item=>!item.bought).length,0);
- const cards=data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).map(t=>{
+ const mine=[], other=[];
+ const user=cloud.user();
+ data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).forEach(t=>{
  const items=t.items.filter(i=>i.category!==TODO), n=items.filter(i=>i.packed).length;
  const todo=t.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(t,i):null)).length;
- return `<button class="destination" data-trip="${escapeHtml(t.id)}">
- <img src="${pwa || !device ? 'suitcase.webp' : 'family-photo.webp'}" alt="">
+ const included=!sharedKey || !Array.isArray(t.travellers) || t.travellers.includes(user);
+ const group=included ? mine : other;
+ const count=Array.isArray(t.travellers) ? t.travellers.length : 0;
+ group.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
+ <img src="${tripPicture(t.cover)}" alt="">
  <span class="dest-info"><strong>${escapeHtml(t.name)}</strong><span>${datesLabel(t)}</span>
+ ${count ? `<span class="traveller-count">${icon('people')} ${count} ${count===1?'traveller':'travellers'}</span>` : ''}
  <span class="meter"><i style="width:${100*n/(items.length||1)}%"></i></span>
- <span class="stats">${n} of ${items.length} packed · ${todo} to do</span></span>${icon('chevron')}</button>`;
- }).join('');
- return `<div class="layout landing"><aside class="sidebar"><div class="brand"><div class="brand-mark">${icon('bag')}</div><div class="brand-name">Little Luggage</div></div><button class="text-button" data-page="family">Family</button></aside>
- <main><button class="daily-link" data-page="daily"><span>${icon('basket')}</span>Daily shopping${pending?`<small>${pending} to buy</small>`:''}${icon('chevron')}</button>
+ <span class="stats">${n} of ${items.length} packed · ${todo} to do</span></span>${icon('chevron')}</button>`);
+ });
+ return `<button class="daily-link" data-page="daily"><span>${icon('basket')}</span>Daily shopping${pending?`<small>${pending} to buy</small>`:''}${icon('chevron')}</button>
  <div class="home-title"><h1>Your trips</h1><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>
- ${cards||'<p>Create your first trip to start packing.</p>'}</main></div>`;
+ ${mine.join('')||'<p class="muted">Create a trip to start packing.</p>'}
+ ${other.length ? `<details class="other-trips"><summary>Other family trips (${other.length})</summary>${other.join('')}</details>` : ''}`;
 }
 function tripHeader(t){
- return `<header class="trip-bar"><button data-page="trips" class="back-trips">${icon('chevron')} All trips</button>
+ return `<header class="trip-bar">
+ <img class="trip-thumb" alt="" src="${tripPicture(t.cover)}">
+ <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>
  <details class="trip-options"><summary aria-label="Trip options">•••</summary><div>
  <small>${t.type==='hospital'?'Hospital bag':'Baby’s age guide · '+escapeHtml(AGES[t.age]?.label||'Other age')}</small>
- <button data-action="dates">Edit dates</button>
+ <button data-action="dates">Edit trip</button>
  ${page==='packing'?`<button data-item-notes="notes">${showNotes?'Hide':'Show'} item notes</button>`:''}
- <button data-action="new">New trip</button></div></details></header>
- <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>`;
+ <button data-action="new">New trip</button></div></details></header>`;
 }
 function render(focus) {
- if(page==='daily'){
-   app.innerHTML=`<div class="layout landing daily-home"><aside class="sidebar"><button class="back-trips" data-page="trips">${icon('chevron')} Home</button><div class="brand-name">Little Luggage</div></aside><main>${shoppingPage()}</main></div>`;
-   if(focus)focusControl(focus);
-   return;
- }
- if(page==='trips'){app.innerHTML=tripHome();
-   for (const img of app.querySelectorAll('.destination img[src="family-photo.webp"]')) {
-     img.addEventListener('error', () => { img.src = 'suitcase.webp'; }, {once:true});
-   }
-   return}
+  const home = ['trips','daily','guides','family'].includes(page);
   const disclosure = app.querySelector('details[data-completed-list]');
   if (disclosure) {
     const key = disclosure.dataset.completedList;
@@ -391,27 +390,29 @@ function render(focus) {
     else openCompletedLists.delete(key);
   }
   const openTasks = taskCount();
-  const nav = [
-    ['packing', 'Packing', 'bag'], ['todo', 'To-do', 'todo'], ['shopping', 'Shopping', 'basket'], ['guides', 'Guides', 'book'],
-    ['family', 'Family', 'people'],
-  ].map(([key, label, symbol]) => `<button data-page="${key}" ${(page === 'tasks' ? 'todo' : page) === key ? 'aria-current="page"' : ''}
+  const sections = home ? [
+    ['trips','Home','home'], ['daily','Daily shop','basket'], ['guides','Guides','book'], ['family','Family','people'],
+  ] : [
+    ['trips','Home','home'], ['packing','Packing','bag'], ['todo','To-do','todo'], ['shopping','Shopping','basket'],
+  ];
+  const nav = sections.map(([key, label, symbol]) => `<button data-page="${key}" ${(page === 'tasks' ? 'todo' : page) === key ? 'aria-current="page"' : ''}
     ${key === 'todo' && openTasks ? `aria-label="To-do, ${openTasks} open"` : ''}>${icon(symbol)}${label}
     ${key === 'todo' ? `<span id="task-badge" class="task-badge" aria-hidden="true" ${openTasks ? '' : 'hidden'}>${openTasks}</span>` : ''}</button>`).join('');
   const trip = currentTrip();
   const firstTrip = page === 'packing' && !trip;
-  const pages = { packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage };
+  const pages = { trips: tripHome, daily: shoppingPage, packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage };
   const combined = page === 'todo' || page === 'tasks';
   const switcher = combined ? `<div class="pack-switch todo-switch" role="group" aria-label="To-do views">
     <button data-page="todo" aria-pressed="${page==='todo'}">Trip to-dos</button>
     <button data-page="tasks" aria-pressed="${page==='tasks'}">Tasks</button>
   </div>` : '';
   const body = switcher + pages[page]();
-  app.innerHTML = `<div class="layout">
+  app.innerHTML = `<div class="layout ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
     <aside class="sidebar"><div class="brand">${pwa ? '<img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt="">' : `<div class="brand-mark">${icon('bag')}</div>`}<div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
       <nav class="nav" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main>${trip && page!=='family'?tripHeader(trip):'<button class="back-trips" data-page="trips">Home</button>'}${body}</main>
+    <main>${!home && trip ? tripHeader(trip) : ''}${body}</main>
   </div>`;
   const art = app.querySelector('.hero-photo');
   if (art) {
@@ -708,7 +709,7 @@ function guidesPage(trip) {
       <section class="card"><h2>Choose a guide</h2><div class="guide-picker">${Object.entries({ '1': '1 month', '2': '2 months', '3': '3 months', other: 'Other age', hospital: 'Hospital bag' }).map(([key, title]) => `<button class="button ${key === guide ? 'active' : ''}" data-guide="${key}" aria-pressed="${key === guide}">${title}</button>`).join('')}</div>
       <p class="muted">${hospital ? 'Check the list with your maternity unit. The hospital can tell you which supplies they provide.' : age.tip}</p>
       <div class="list-foot"><button class="button primary" data-action="guide-new">${icon('plus')} Use for a new trip</button></div>
-      ${trip && !trip.sample && trip.type === (hospital ? 'hospital' : 'travel') ? '<div class="list-foot"><button class="button" data-action="guide-add">Add suggestions to current trip</button></div>' : ''}
+      ${trip && !trip.sample && trip.type === (hospital ? 'hospital' : 'travel') ? `<div class="list-foot"><button class="button" data-action="guide-add">Add suggestions to ${escapeHtml(trip.name)}</button></div>` : ''}
       </section>
       ${Object.entries(categories).map(([group, title]) => `<section class="card"><h3>${title}</h3><ul>${items.filter(item => item[1] === group).map(([name, , , note]) => `<li><strong>${name}</strong>${note ? ` <span class="muted">· ${note}</span>` : ''}</li>`).join('')}</ul></section>`).join('')}
       <section class="card"><h3>Sources</h3><p class="muted">Suggestions by month are starting points. Fit, routines and trip length help you decide what to bring.</p><ul class="sources">${SOURCES.map(([publisher, title, url]) => `<li>${publisher} · <a href="${url}" rel="noopener noreferrer">${title}</a></li>`).join('')}</ul></section>
@@ -1047,7 +1048,7 @@ function tripFields(template) {
   <label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
   <label>Trip type<select name="type">${selectOptions({ travel: 'Travel', hospital: 'Hospital bag' }, hospital ? 'hospital' : 'travel')}</select></label>${dates}
   <label data-age>Baby’s age on the trip<select name="age">${selectOptions(Object.fromEntries(Object.entries(AGES).map(([key, age]) => [key, age.label])), AGES[template] ? template : '1')}</select></label>
-  <label class="check" data-starter><input name="starter" type="checkbox" checked> Add packing suggestions</label>`;
+  <label class="check" data-starter><input name="starter" type="checkbox" checked> Add packing suggestions</label>${tripExtras()}`;
 }
 
 function createTrip(values, form) {
@@ -1065,7 +1066,9 @@ function createTrip(values, form) {
   const suggestions = type === 'hospital' ? HOSPITAL : [...TRAVEL, ...(AGES[age] ?? AGES.other).items];
   const items = source ? source.savedChecklist.items.map(item => ({ ...item, id: id(), packed: false }))
     : starter ? suggestions.map(itemFromGuide) : [];
-  const trip = { id: id(), name: name.trim(), type, age, departure, returnDate, items, returning: null };
+  const extras = form.readExtras(values);
+  if (!extras) return;
+  const trip = { ...extras, id: id(), name: name.trim(), type, age, departure, returnDate, items, returning: null };
   if (source?.savedChecklist.shopping?.length) {
     trip.shopping = source.savedChecklist.shopping.map(item => ({ ...item, id: id(), bought: false }));
   }
@@ -1080,6 +1083,7 @@ function createTrip(values, form) {
 
 function bindTripForm(form) {
   bindSubmit(form, createTrip);
+  bindExtras(form);
   const update = () => {
     const hospital = form.elements.type.value === 'hospital';
     form.querySelector('[data-age]').hidden = hospital;
@@ -1117,17 +1121,31 @@ function dateLimits(form) {
 function datesForm(trip, startReturn = false) {
   const body = `${startReturn
     ? '<p class="muted">Choose when you’re heading home to open your return list.</p>'
-    : `<label>${trip.type === 'hospital' ? 'Due date' : 'Departure date'}<input type="date" name="departure" value="${escapeHtml(trip.departure)}" required></label>`}
+    : `<label>Trip name<input name="name" maxlength="70" required value="${escapeHtml(trip.name)}"></label>
+      <label>${trip.type === 'hospital' ? 'Due date' : 'Departure date'}<input type="date" name="departure" value="${escapeHtml(trip.departure)}" required></label>`}
     <label>Return date<input type="date" name="returnDate" min="${escapeHtml(trip.departure)}" value="${escapeHtml(trip.returnDate)}" ${startReturn || trip.returning ? 'required' : ''}></label>`;
-  const form = openForm(startReturn ? 'Return list' : 'Edit trip dates', body, values => {
+  const form = openForm(startReturn ? 'Return list' : 'Edit trip', body + (startReturn ? '' : tripExtras(trip)), values => {
+    if (!startReturn) {
+      const extras = form.readExtras(values);
+      if (!extras) return;
+      trip = data.trips.find(entry => entry.id === trip.id);
+      if (!trip) {
+        editor.close();
+        render();
+        notify('This trip is no longer available.');
+        return;
+      }
+      Object.assign(trip, extras, { name: values.get('name').trim() || trip.name });
+    }
     trip.departure = values.get('departure') ?? trip.departure;
     trip.returnDate = values.get('returnDate');
     if (startReturn) {
       showReturnList(trip);
       return;
     }
-    finish('Dates saved.');
-  }, { label: startReturn ? 'Open return list' : 'Save dates' });
+    finish('Trip saved.');
+  }, { label: startReturn ? 'Open return list' : 'Save trip' });
+  if (!startReturn) bindExtras(form, trip);
   dateLimits(form);
 }
 
