@@ -140,7 +140,7 @@ let quickAddState;
 let sharedNoteDraft = '';
 
 function openHeadingAdd(trip, category, heading) {
-  const returning = mode === 'back';
+  const returning = page !== 'todo' && mode === 'back';
   const form = openForm(`Add items under ${escapeHtml(heading)}`, `
     <label for="heading-items">Item names</label>
     <p id="heading-items-help" class="muted">Use a new line or comma between items.</p>
@@ -190,7 +190,7 @@ function openHeadingAdd(trip, category, heading) {
 function openQuickAdd(trip, category, notes = '') {
   if (editor.open) editor.close();
   quickAddState = {
-    tripId: trip.id, returning: mode === 'back', category, filter: category ?? 'all', search: '',
+    tripId: trip.id, returning: page !== 'todo' && mode === 'back', category, filter: category ?? 'all', search: '',
     tab: notes ? 'notes' : 'suggestions', notes: notes.slice(0, NOTE_LIMIT), review: null, chosen: new Set(),
   };
   editor.classList.add('quick-add-dialog');

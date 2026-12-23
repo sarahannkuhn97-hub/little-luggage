@@ -175,7 +175,7 @@ function syncTasks() {
 }
 
 function taskCount() {
-  return tripTasks.filter(task => task.assigned_to === cloud.user() && !task.completed).length;
+  return tripTasks.filter(task => task.trip_id===data.active && task.assigned_to === cloud.user() && !task.completed).length;
 }
 
 function refreshTaskView() {
@@ -185,7 +185,7 @@ function refreshTaskView() {
   if (badge) {
     badge.hidden = !count;
     badge.textContent = count;
-    badge.parentElement.ariaLabel = count ? `Tasks, ${count} open` : 'Tasks';
+    badge.parentElement.ariaLabel = count ? `To-do, ${count} open tasks` : 'To-do';
   }
   const list = document.querySelector('#trip-task-list');
   if (list) {
@@ -198,6 +198,13 @@ function refreshTaskView() {
 
 function showLinkedTask() {
   if (page !== 'tasks' || editor.open || !focusLinkedTask || !tasksLoaded || !linkedTask) return;
+  const target = tripTasks.find(task => task.id === linkedTask);
+  if (target && target.trip_id !== data.active && data.trips.some(trip => trip.id === target.trip_id)) {
+    data.active = target.trip_id;
+    mode = 'out';
+    render();
+    return;
+  }
   const row = document.getElementById('linked-task-' + linkedTask);
   if (row) {
     focusLinkedTask = false;
@@ -226,7 +233,7 @@ function taskList() {
     for (const person of knownFamilyPeople()) if (person.user_id !== user) grouped.set(person.user_id, []);
   }
   for (const task of tripTasks) {
-    if (task.assigned_to !== user && !canManageTasks()) continue;
+    if (task.trip_id !== data.active || (task.assigned_to !== user && !canManageTasks())) continue;
     if (!grouped.has(task.assigned_to)) grouped.set(task.assigned_to, []);
     grouped.get(task.assigned_to).push(task);
   }
@@ -268,7 +275,7 @@ async function assignTasksForm(button) {
       notify('Invite your partner from Family first. They can receive tasks once they join.');
       return;
     }
-    const trips = data.trips.filter(trip => !trip.sample);
+    const trips = data.trips.filter(trip => trip.id===data.active && !trip.sample);
     if (!trips.length) {
       notify('Create a trip first, then assign your tasks.');
       return;
