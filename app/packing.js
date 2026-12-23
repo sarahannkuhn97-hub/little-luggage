@@ -1040,7 +1040,6 @@ function saveChecklistForm(trip) {
     const items = trip.items.map(item => ({
       name: item.name, category: item.category, heading: packingHeading(item),
       quantity: item.quantity, timing: item.timing, note: item.note, returnable: item.returnable,
-      ...(item.needsBuying ? { needsBuying: true } : {}),
     }));
     const shopping = trip.shopping?.map(({ name, quantity }) => ({ name, quantity }));
     const savedChecklist = { name, items, ...(shopping?.length ? { shopping } : {}) };
@@ -1104,8 +1103,8 @@ function checklistGroups(rows, available) {
       const {item, section: key, heading} = row;
       if (key !== section || !available.has(row)) return;
       if (!groups.has(heading)) groups.set(heading, []);
-      groups.get(heading).push(`<label class="check"><input type="checkbox" name="include" value="${index}" checked>
-        <span>${item.quantity > 1 ? escapeHtml(item.quantity) + ' × ' : ''}${escapeHtml(item.name)}${item.needsBuying ? '<small> · To buy</small>' : ''}</span></label>`);
+      groups.get(heading).push(`<label class="check"><input type="checkbox" name="include" value="${index}"${section === 'shopping' ? '' : ' checked'}>
+        <span>${item.quantity > 1 ? escapeHtml(item.quantity) + ' × ' : ''}${escapeHtml(item.name)}</span></label>`);
     });
     if (!groups.size) return '';
     return `<section data-scope><h3>${toggle(title)}</h3>${[...groups].map(([heading, labels]) =>
@@ -1124,9 +1123,9 @@ function applyChecklist(trip, rows, selected) {
     if (section === 'shopping') {
       (trip.shopping ??= []).push({ id: id(), name:item.name, quantity:item.quantity, bought:false });
     } else {
-      const {name, category, heading, quantity, timing, note, returnable, needsBuying} = item;
+      const {name, category, heading, quantity, timing, note, returnable} = item;
       trip.items.push({ id:id(), name, category, heading, quantity, timing, note, returnable,
-        needsBuying:!!needsBuying, packed:false, bought:false });
+        needsBuying:false, packed:false, bought:false });
     }
   });
   return added;
@@ -1186,6 +1185,7 @@ function useChecklist(trip, backToAdd, fromReturn = false) {
     const missing = new Set(missingChecklistRows(target() ?? trip, rows));
     const existing = rows.length - missing.size;
     const hint = !missing.size ? 'Everything on this checklist is already on your trip.'
+      : [...missing].every(row => row.section === 'shopping') ? 'Tick only the items you want on this trip’s shopping list.'
       : existing ? `${existing} already on this trip. Only missing items are shown.`
       : `Untick anything you don’t need for ${escapeHtml(trip.name)}.`;
     editor.classList.remove('quick-add-dialog');
