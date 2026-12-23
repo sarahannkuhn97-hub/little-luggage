@@ -1774,6 +1774,7 @@ if (cloud.user() || emailCallback) {
     openingLink.delete('refresh_token');
     accountReady = true;
     render();
+    window.finishWelcome?.();
     if (linkedTrip) openLinkedTrip();
   });
 } else accountReady = true;
@@ -1830,3 +1831,4 @@ setInterval(() => {
   if (!document.hidden) syncFamily();
 }, 6000);
 render();
+if (accountReady) window.finishWelcome?.();

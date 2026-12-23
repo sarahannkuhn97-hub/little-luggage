@@ -534,3 +534,22 @@ form .meal-method input[type=radio] { width:19px; height:19px; min-height:0; pad
 .day-options small { display:block; overflow-wrap:anywhere }
 .meal-days>small { display:block; margin-top:5px }
 .meal-days~.actions button:disabled { opacity:.55 }
+
+/* The welcome scene only covers a foreground page load. */
+html.pull-enabled { overscroll-behavior-y:contain }
+#welcome {
+  position:fixed; inset:0; z-index:999; background:radial-gradient(ellipse at center,#fffdf4,#f8f0df);
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  color:#355531; transition:opacity .18s ease; animation:welcome-failsafe .2s 6s forwards;
+}
+#welcome img,#welcome svg { width:min(83vw,46vh,370px); height:auto; margin-bottom:14px }
+#welcome strong { font:700 clamp(26px,7.4vw,35px)/1.2 Georgia,serif; letter-spacing:-.035em }
+#welcome span { font-weight:550; margin-top:9px; color:#72705a; font-size:.94rem }
+#welcome.leaving { opacity:0; pointer-events:none }
+@keyframes welcome-failsafe { to { visibility:hidden; pointer-events:none } }
+#pull-hint {
+  position:fixed; top:calc(env(safe-area-inset-top) + 14px); left:50%; transform:translateX(-50%);
+  padding:10px 18px; z-index:20; border-radius:24px; background:#355531; color:white;
+  box-shadow:0 4px 14px #392f2336; font-weight:600; pointer-events:none; white-space:nowrap;
+}
+@media(prefers-reduced-motion:reduce) { #welcome { transition:none } }

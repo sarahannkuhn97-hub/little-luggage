@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#465334">
   <title>Little Luggage</title>
   <link rel="stylesheet" href="style.css">
+  <script defer src="loading.js"></script>
   <script defer src="cloud.js"></script>
   <script defer src="guides.js"></script>
   <script defer src="tasks.js"></script>
@@ -15,6 +16,12 @@
   <script defer src="quick-add.js"></script>
 </head>
 <body>
+  <div id="welcome" role="status" aria-label="Loading Little Luggage">
+    <img src="buddies.svg" alt="" width="400" height="274" fetchpriority="high">
+    <strong>Little Luggage</strong>
+    <span>Loading…</span>
+  </div>
+  <div id="pull-hint" hidden>Pull to refresh</div>
   <div id="app"></div>
   <dialog id="editor" aria-labelledby="dialog-title"></dialog>
   <div id="status" role="status" class="toast" hidden></div>
