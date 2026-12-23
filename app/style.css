@@ -402,7 +402,14 @@ dialog:has(.reuse-review) { padding:16px; overflow:hidden; }
 .reuse-items h3 input { accent-color:var(--ink); outline:1px solid var(--white); border-radius:3px; }
 .reuse-items h3 input:focus-visible { outline-color:white; }
 .reuse-items [data-scope] > label.check { padding-left:24px; }
-.quick-head .mode:has([data-quick-action="saved"]) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.quick-head .quick-saved { display:flex; width:100%; margin-bottom:10px; text-align:left; gap:12px; min-height:56px; }
+.quick-saved span { flex:1; line-height:1.35; }
+.quick-saved small { display:block; color:inherit; font-weight:400; }
+.quick-saved svg:first-child { width:23px; height:23px; }
+@media(max-height:570px) {
+  .quick-add-dialog[open] { overflow:auto; }
+  .quick-body { flex:none; max-height:50dvh; }
+}
 .quick-head .mode button { padding-inline:3px; line-height:1.2; }
 .reuse-items .check { padding:7px 4px; border-bottom:1px solid var(--line); scroll-margin-top:48px; }
 .reuse-review .actions .primary { flex:1; }

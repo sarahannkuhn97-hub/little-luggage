@@ -1132,9 +1132,25 @@ function applyChecklist(trip, rows, selected) {
   return added;
 }
 
-function useChecklist(trip, backToAdd) {
+function checklistSources(trip, includeTrips) {
+  const saved = savedChecklists().filter(source => source.id !== trip.id);
+  if (!includeTrips) return saved;
+  const savedIds = new Set(saved.map(source => source.id));
+  const previous = data.trips.filter(source => !source.sample && source.id !== trip.id &&
+    !savedIds.has(source.id) && (source.items.length || source.shopping?.length));
+  // Prefer other trips to the current trip’s own saved snapshot.
+  return [...saved, ...previous, ...savedChecklists().filter(source => source.id === trip.id)];
+}
+
+function checklistContent(source) {
+  if (!source) return null;
+  if (source.savedChecklist?.items?.length || source.savedChecklist?.shopping?.length) return source.savedChecklist;
+  return {name:source.name, items:source.items, shopping:source.shopping};
+}
+
+function useChecklist(trip, backToAdd, fromReturn = false) {
   const key = sharedKey;
-  const sources = savedChecklists().filter(source => backToAdd || source.id !== trip.id);
+  const sources = checklistSources(trip, Boolean(backToAdd));
   const target = () => key === sharedKey && currentTrip()?.id === trip.id ? currentTrip() : null;
   const close = message => {
     const current = target();
@@ -1165,7 +1181,7 @@ function useChecklist(trip, backToAdd) {
   }
 
   function review(source) {
-    const saved = source.savedChecklist;
+    const saved = checklistContent(source);
     const rows = checklistRows(saved);
     const missing = new Set(missingChecklistRows(target() ?? trip, rows));
     const existing = rows.length - missing.size;
@@ -1175,8 +1191,12 @@ function useChecklist(trip, backToAdd) {
     editor.classList.remove('quick-add-dialog');
     editor.innerHTML = `<form class="reuse-review">
       <h2 id="dialog-title">Use your checklist</h2>
-      <label>Saved checklist<select name="source">${sources.map((entry,i) =>
-        `<option value="${i}" ${entry === source ? 'selected' : ''}>${escapeHtml(entry.savedChecklist.name)} · ${escapeHtml(formatDate(entry.departure, {day:'numeric', month:'short', year:'numeric'}))}</option>`).join('')}</select></label>
+      <label>${fromReturn ? 'Add to Going away' : backToAdd ? 'Saved checklist or previous trip' : 'Saved checklist'}<select name="source">${sources.map((entry,i) => {
+        const list = checklistContent(entry);
+        const date = entry.departure ? ' · ' + formatDate(entry.departure, {day:'numeric', month:'short', year:'numeric'}) : '';
+        const prefix = list === entry.savedChecklist ? '' : 'Trip · ';
+        return `<option value="${i}" ${entry === source ? 'selected' : ''}>${prefix}${escapeHtml(list.name)}${escapeHtml(date)}</option>`;
+      }).join('')}</select></label>
       <p class="muted">${hint}</p>
       <div class="reuse-count"><label class="check"><input type="checkbox" data-all checked>Select all</label><small aria-live="polite"></small></div>
       <div class="reuse-items">${checklistGroups(rows, missing)}</div>
@@ -1208,14 +1228,15 @@ function useChecklist(trip, backToAdd) {
     form.querySelector('[data-back]').onclick = backToAdd ?? prompt;
     bindSubmit(form, values => {
       const current = target();
-      const latest = savedChecklists().find(entry => entry.id === source.id);
-      if (!current || JSON.stringify(latest?.savedChecklist) !== JSON.stringify(saved)) {
+      const latest = data.trips.find(entry => entry.id === source.id);
+      if (!current || JSON.stringify(checklistContent(latest)) !== JSON.stringify(saved)) {
         return close('This checklist changed or is unavailable. Please choose again.');
       }
       const selected = new Set(values.getAll('include'));
       if (!selected.size) return;
       const added = applyChecklist(current, rows, selected);
       if (!added) return close('These items are already on your trip.');
+      if (fromReturn) mode = 'out';
       save();
       close(`Added ${added} ${added === 1 ? 'item' : 'items'} to ${current.name}.`);
     });

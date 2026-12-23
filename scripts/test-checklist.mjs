@@ -61,3 +61,17 @@ const repeated = context.checklistRows({items:[
 ]});
 assert.equal(context.missingChecklistRows(target,repeated).length, 2);
 console.log('PASS partial and repeat imports, original indices, packing and purchase progress');
+
+const destination = { id:'coast', items:[] };
+const previous = { id:'paris', name:'Paris', items:saved.items };
+context.data = {trips:[destination,previous,{id:'empty',items:[]}]};
+vm.runInContext(source.slice(source.indexOf('function savedChecklists('),source.indexOf('function saveChecklistForm(')), context);
+assert.equal(context.checklistSources(destination,false).length,0);
+assert.equal(context.checklistSources(destination,true)[0],previous);
+assert.equal(context.checklistContent(previous).items,previous.items);
+previous.savedChecklist = saved;
+assert.equal(context.checklistSources(destination,true).length,1);
+assert.equal(context.checklistContent(previous),saved);
+context.data.trips = [destination];
+assert.equal(context.checklistSources(destination,true).length,0);
+console.log('PASS Add with previous trips, saved copies and no available checklist');

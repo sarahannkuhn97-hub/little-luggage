@@ -196,10 +196,12 @@ function openQuickAdd(trip, category, notes = '') {
   editor.classList.add('quick-add-dialog');
   editor.innerHTML = `<div class="quick-head"><div class="card-header"><h2 id="dialog-title">Add to checklist</h2>
       <button class="icon-button" aria-label="Close add items" data-quick-action="close">×</button></div>
+    <button type="button" class="button primary quick-saved" data-quick-action="saved">
+      ${icon('tasks')} <span>Add from checklist<small>${quickAddState.returning ? 'Add to Going away' : 'Saved checklists &amp; previous trips'}</small></span> ${icon('chevron')}
+    </button>
     <div class="mode" aria-label="Ways to add items">
       <button data-quick-tab="suggestions">Pick items</button>
       <button data-quick-tab="notes">Paste or speak</button>
-      ${!quickAddState.returning && savedChecklists().length ? '<button data-quick-action="saved">Saved checklist</button>' : ''}
     </div></div>
     <div class="quick-body"></div>
     <p class="quick-message muted" role="status"></p>
@@ -419,16 +421,27 @@ editor.addEventListener('click', event => {
   if (quickAction === 'close') editor.close();
   if (quickAction === 'saved') {
     const trip = activeQuickTrip(state);
-    if (!trip || !savedChecklists().length) return quickMessage('No saved checklists available.');
+    if (!trip) return quickMessage('Reopen the trip to add items.');
     // Keep the unsaved picks and note intact if Back is tapped.
     const previous = [...editor.childNodes];
     quickAddState = null;
-    useChecklist(trip, () => {
+    const back = () => {
       editor.classList.add('quick-add-dialog');
       editor.replaceChildren(...previous);
       quickAddState = state;
       button.focus();
-    });
+    };
+    if (!checklistSources(trip, true).length) {
+      editor.classList.remove('quick-add-dialog');
+      editor.innerHTML = `<div class="reuse-prompt">
+        <h2 id="dialog-title">Add from checklist</h2>
+        <p>No other checklists are available yet.</p>
+        <p>Open a trip with items and tap <strong>Save checklist</strong> at the bottom of Packing. If someone else created the trip, ask them to add you as a traveller.</p>
+        <button type="button" class="button primary" data-back>Back to Add</button></div>`;
+      const goBack = editor.querySelector('[data-back]');
+      goBack.onclick = back;
+      goBack.focus();
+    } else useChecklist(trip, back, state.returning);
     return;
   }
   if (quickAction === 'speak') speakPacking();
