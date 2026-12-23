@@ -88,6 +88,8 @@ function load(key = localKey) {
 let data = load();
 let page = /^#(trips|daily|packing|todo|shopping|guides|tasks|family)$/.test(location.hash) ? location.hash.slice(1) : 'trips';
 if (linkedTask) page = cloud.user() ? 'tasks' : 'family';
+let linkedTrip = tripFromHash(location.hash.slice(1));
+if (linkedTrip && !cloud.user()) page = 'family';
 let mode = 'out';
 let selectedShop;
 let guide = currentTripGuide();
@@ -145,9 +147,17 @@ function notify(message) {
   statusTimer = setTimeout(() => { status.hidden = true; }, 4500);
 }
 
+function cacheForDevice() {
+  if (!sharedKey) return JSON.stringify(data);
+  // Guests need an online access check each time they reopen a shared trip.
+  // Unsynced edits are held separately until the server confirms access.
+  const trips = data.trips.filter(t => t.organiser === cloud.user());
+  return JSON.stringify({ ...data, trips });
+}
+
 function save() {
   try {
-    localStorage.setItem(sharedKey ?? localKey, JSON.stringify(data));
+    localStorage.setItem(sharedKey ?? localKey, cacheForDevice());
     if (sharedKey) {
       for (const trip of data.trips) {
         const original = baseline.get(trip.id)?.content;
@@ -173,6 +183,7 @@ function persistPending() {
 async function writeTrip(family, entry) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const latest = (await cloud.trips(family)).find(row => row.id === entry.local.id);
+    if (!latest && entry.base) return null; // Access was revoked while this device was offline.
     const content = mergeTrip(entry.base, entry.local, latest?.content);
     refreshReturnItems(content);
     try {
@@ -213,6 +224,12 @@ function syncShared() {
       if (!current()) return;
       const saved = await writeTrip(family, entry);
       if (!current()) return;
+      if (!saved) {
+        delete pending[id];
+        baseline.delete(id);
+        persistPending();
+        continue;
+      }
       baseline.set(id, saved);
       if (pending[id] === entry) delete pending[id];
       else pending[id].base = entry.local;
@@ -220,6 +237,7 @@ function syncShared() {
     }
     const rows = await cloud.trips(family);
     if (!current()) return;
+    for (const id of baseline.keys()) if (!rows.some(row => row.id === id)) baseline.delete(id);
     const sharedTrips = rows.map(row => {
       baseline.set(row.id, row);
       return pending[row.id]?.local ?? row.content;
@@ -229,12 +247,20 @@ function syncShared() {
     }
     sharedTrips.sort((a, b) => b.departure.localeCompare(a.departure));
     if (JSON.stringify(data.trips) !== JSON.stringify(sharedTrips)) {
+      const revoked = data.active && !sharedTrips.some(trip => trip.id === data.active);
       data.trips = sharedTrips;
+      if (revoked) {
+        if (editor.open) editor.close();
+        tripTasks = tripTasks.filter(task => sharedTrips.some(t => t.id === task.trip_id));
+        selectPage('trips');
+        render();
+        notify('You no longer have access to that trip.');
+      }
       if (!currentTrip()) {
         data.active = sharedTrips[0]?.id ?? null;
         mode = 'out';
       }
-      localStorage.setItem(key, JSON.stringify(data));
+      localStorage.setItem(key, cacheForDevice());
       if (!editor.open && !document.activeElement?.closest('form')) {
         render(document.activeElement?.id);
       }
@@ -292,16 +318,25 @@ async function connectFamily() {
   data = load(sharedKey);
   try { pending = JSON.parse(localStorage.getItem(sharedKey + '-pending')) ?? {}; } catch { pending = {}; }
   if (rows) {
+    for (const [id,entry] of Object.entries(pending)) {
+      if (!rows.some(row => row.id === id)) {
+        if (entry.base || (entry.local.organiser && entry.local.organiser !== user)) delete pending[id];
+        else if (!entry.local.organiser) Object.assign(entry.local, { organiser:user, travellers:[user] });
+      }
+    }
+    persistPending();
     baseline = new Map(rows.map(row => [row.id, row]));
     data.trips = Object.values(pending).map(entry => entry.local);
     data.trips.push(...rows.filter(row => !pending[row.id]).map(row => row.content));
     localStorage.setItem(membershipKey, JSON.stringify(nextMembership));
   } else {
+    // Only the organiser can reopen a shared trip without rechecking access.
+    data.trips = data.trips.filter(t => t.organiser === user);
     baseline = new Map(data.trips.map(trip => [trip.id, { content: pending[trip.id]?.base ?? trip }]));
     accountMessage = 'Showing your saved trips. Changes will sync when you reconnect.';
   }
   if (!currentTrip()) data.active = data.trips.find(trip => trip.id === previous)?.id ?? data.trips[0]?.id ?? null;
-  localStorage.setItem(sharedKey, JSON.stringify(data));
+  localStorage.setItem(sharedKey, cacheForDevice());
   mode = 'out';
   if (rows) await Promise.all([syncShared(), syncTasks()]);
 }
@@ -351,15 +386,15 @@ function datesLabel(t){
 }
 function tripHome(){
  const pending=loadShops(dailyShoppingKey()).reduce((n,shop)=>n+(shop.shopping ?? []).filter(item=>!item.bought).length,0);
- const mine=[], other=[];
+ const mine=[];
  const user=cloud.user();
  data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).forEach(t=>{
  const items=t.items.filter(i=>i.category!==TODO), n=items.filter(i=>i.packed).length;
  const todo=t.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(t,i):null)).length;
- const included=!sharedKey || !Array.isArray(t.travellers) || t.travellers.includes(user);
- const group=included ? mine : other;
+ const included=!sharedKey || t.travellers?.includes(user);
+ if (!included) return;
  const count=Array.isArray(t.travellers) ? t.travellers.length : 0;
- group.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
+ mine.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
  <img src="${tripPicture(t.cover)}" alt="">
  <span class="dest-info"><strong>${escapeHtml(t.name)}</strong><span>${datesLabel(t)}</span>
  ${count ? `<span class="traveller-count">${icon('people')} ${count} ${count===1?'traveller':'travellers'}</span>` : ''}
@@ -368,8 +403,7 @@ function tripHome(){
  });
  return `<button class="daily-link" data-page="daily"><span>${icon('basket')}</span>Daily shopping${pending?`<small>${pending} to buy</small>`:''}${icon('chevron')}</button>
  <div class="home-title"><h1>Your trips</h1><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>
- ${mine.join('')||'<p class="muted">Create a trip to start packing.</p>'}
- ${other.length ? `<details class="other-trips"><summary>Other family trips (${other.length})</summary>${other.join('')}</details>` : ''}`;
+ ${mine.join('')||'<p class="muted">Create a trip to start packing.</p>'}`;
 }
 function tripHeader(t){
  return `<header class="trip-bar">
@@ -410,7 +444,7 @@ function render(focus) {
   app.innerHTML = `<div class="layout ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
     <aside class="sidebar"><div class="brand">${pwa ? '<img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt="">' : `<div class="brand-mark">${icon('bag')}</div>`}<div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
       <nav class="nav" aria-label="Main navigation">${nav}</nav>
-      <div class="device"><strong>${icon('phone')} ${membership ? 'Shared with your family' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
+      <div class="device"><strong>${icon('phone')} ${membership ? 'Family connected' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
     <main>${!home && trip ? tripHeader(trip) : ''}${body}</main>
   </div>`;
@@ -818,7 +852,8 @@ function familyPage() {
       <form class="list-foot" data-account="join"><label>Invite code<input name="code" maxlength="64" required value="${escapeHtml(inviteCode)}"></label><button class="button" type="submit">Join with code</button></form>`;
   } else {
     const canImport = load().trips.some(trip => !trip.sample && !data.trips.some(shared => shared.id === trip.id));
-    body = `<h2>Your family</h2><p class="muted">Your trip lists are shared with your family.</p>
+    body = `<h2>Your family</h2><p class="muted">Only people added to a trip can see it. Choose travellers in New trip or Edit trip.</p>
+      ${window.LittleLuggagePush?.controls() ?? ''}
       ${membership.role === 'owner' ? `<section class="family-members"><h3>Family members</h3>
         <div data-family-people><p class="muted">Loading family members…</p></div></section>
         <form class="list-foot" data-account="invite"><h3>Invite a family member</h3>${email}
@@ -837,7 +872,7 @@ function familyPage() {
 }
 
 function familyTaskPermissionField(enabled = false) {
-  return `<label class="check"><input type="checkbox" name="taskAccess" ${enabled ? 'checked' : ''}> Can assign and view family tasks</label>`;
+  return `<label class="check"><input type="checkbox" name="taskAccess" ${enabled ? 'checked' : ''}> Can select family on own trips and manage tasks on shared trips</label>`;
 }
 
 function renderFamilyPeople(error) {
@@ -847,7 +882,7 @@ function renderFamilyPeople(error) {
   target.innerHTML = people.length ? people.map(person => `
     <div class="family-person"><div><strong>${escapeHtml(familyPersonName(person))}</strong>
       ${person.display_name ? `<small>${escapeHtml(person.email)}</small>` : ''}
-      <small>${person.task_access ? 'Can assign and view family tasks' : 'Can view and complete their own tasks'}</small></div>
+      <small>${person.task_access ? 'Can select family on own trips and manage tasks on shared trips' : 'Can view and complete their own tasks'}</small></div>
       <button type="button" class="button" data-edit-person="${escapeHtml(person.user_id)}"
         aria-label="Permissions for ${escapeHtml(familyPersonName(person))}">Permissions</button></div>`).join('')
     : `<p class="muted">${escapeHtml(error || 'Invited family members appear here once they join.')}</p>`;
@@ -930,6 +965,7 @@ app.addEventListener('submit', event => {
             throw error;
           }
           await connectFamily();
+          if (linkedTrip) await openLinkedTrip();
           if (linkedTask && membership) page = 'tasks';
         }
         break;
@@ -1415,9 +1451,11 @@ app.addEventListener('click', event => {
     for (const local of load().trips) {
       if (local.sample || data.trips.some(trip => trip.id === local.id)) continue;
       if (!/^[0-9a-f-]{36}$/.test(local.id)) local.id = id();
+      local.organiser = cloud.user();
+      local.travellers = [cloud.user()];
       data.trips.push(local);
     }
-    finish('Copied to your family.');
+    finish('Copied privately. Use Edit trip to add travellers.');
   }
   if (next.action === 'guide-add') {
     const suggestions = guide === 'hospital' ? HOSPITAL : [...TRAVEL, ...AGES[guide].items];
@@ -1493,11 +1531,46 @@ if (cloud.user() || emailCallback) {
     openingLink.delete('refresh_token');
     accountReady = true;
     render();
+    if (linkedTrip) openLinkedTrip();
   });
 } else accountReady = true;
+function tripFromHash(hash) {
+  return /^trip=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(hash)?.[1]?.toLowerCase();
+}
+
+async function openLinkedTrip() {
+  const target = linkedTrip;
+  if (!target || !accountReady) return;
+  if (!membership) {
+    selectPage('family');
+    render();
+    return;
+  }
+  await syncShared();
+  if (linkedTrip !== target) return;
+  const trip = data.trips.find(t => t.id === target && t.travellers?.includes(cloud.user()));
+  linkedTrip = null;
+  if (!trip) {
+    selectPage('trips');
+    render();
+    notify('This trip is unavailable. Check your connection or ask the organiser.');
+    return;
+  }
+  if (editor.open) editor.close();
+  data.active = trip.id;
+  guide = currentTripGuide();
+  mode = 'out';
+  packView = BAG;
+  selectPage('packing');
+  render();
+  window.scrollTo(0, 0);
+}
+
 navigator.serviceWorker?.addEventListener('message', event => {
   if (event.data?.type === 'OPEN_TRIP_TASK' && typeof event.data.hash === 'string') {
-    openTaskFromNotification(event.data.hash);
+    linkedTrip = tripFromHash(event.data.hash);
+    if (linkedTrip) openLinkedTrip();
+    else openTaskFromNotification(event.data.hash);
   }
 });
 editor.addEventListener('close', showLinkedTask);

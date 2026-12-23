@@ -33,19 +33,23 @@ self.addEventListener('message', event => {
 self.addEventListener('push', event => {
   let task;
   try { task = event.data?.json()?.task; } catch { /* Show a generic alert. */ }
+  // The push relay sends compact UUIDs for invitations and standard UUIDs for tasks.
+  const trip = typeof task === 'string' && /^[a-f0-9]{32}$/i.test(task)
+    ? task.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') : null;
   const valid = typeof task === 'string' && taskIdPattern.test(task);
   event.waitUntil(self.registration.showNotification('Little Luggage', {
-    body: 'You have a new trip task. Tap to open it.',
+    body: trip ? 'You’ve been added to a trip. Tap to open it.' : 'You have a new trip task. Tap to open it.',
     icon: new URL('icons/boy-and-suitcase-oat-192.png', scope).href,
-    tag: valid ? 'trip-task-' + task : 'trip-task',
-    data: { task: valid ? task : null },
+    tag: trip ? 'trip-invite-' + trip : valid ? 'trip-task-' + task : 'trip-task',
+    data: { trip, task: valid ? task : null },
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const task = event.notification.data?.task;
-  const hash = typeof task === 'string' && taskIdPattern.test(task) ? 'task=' + task : 'tasks';
+  const trip = event.notification.data?.trip;
+  const hash = typeof trip === 'string' && taskIdPattern.test(trip) ? 'trip=' + trip : typeof task === 'string' && taskIdPattern.test(task) ? 'task=' + task : 'tasks';
   const target = new URL('#' + hash, scope).href;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

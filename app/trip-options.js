@@ -48,7 +48,7 @@ function tripExtras(trip = {}) {
     <label class="pick-photo">${icon('plus')} Photo<input type="file" accept="image/*" aria-label="Choose your own photo"></label></div>
     <small role="status" data-photo-status></small></fieldset>
     <fieldset class="trip-extra"><legend>Who’s going?</legend>
-    <div data-people></div><small>${membership ? 'Selected travellers see this in Your trips. Everyone in your family can open the trip and see its photo.' : 'Saved on this device. Set up Family from Home to choose other travellers and sync trips.'}</small></fieldset>`;
+    <div data-people></div><small>${membership ? 'Only the organiser and selected travellers can see this trip. Newly added travellers with notifications enabled get a phone alert.' : 'Saved on this device. Set up Family from Home to choose other travellers and sync trips.'}</small></fieldset>`;
 }
 
 async function thumbnail(file) {
@@ -109,7 +109,9 @@ function bindExtras(form, trip = {}) {
 
   const roster = form.querySelector('[data-people]');
   let ready = false;
-  if (membership && canManageTasks()) {
+  if (membership && trip.organiser && trip.organiser !== user) {
+    roster.textContent = 'You’re on this trip. Only the organiser can change who’s going.';
+  } else if (membership && canManageTasks()) {
     roster.textContent = 'Loading family…';
     familyPeople(true).then(people => {
       if (!form.isConnected || key !== sharedKey) return;
@@ -117,12 +119,12 @@ function bindExtras(form, trip = {}) {
       const organiser = trip.organiser || user;
       roster.innerHTML = people.map(person => {
         const id = person.user_id;
-        const checked = id === organiser || !trip.travellers || trip.travellers.includes(id);
+        const checked = id === organiser || trip.travellers?.includes(id);
         return `<label class="check"><input type="checkbox" name="traveller" value="${escapeHtml(id)}" ${checked?'checked':''} ${id===organiser?'disabled':''}>${id===user?'You':escapeHtml(familyPersonName(person))}</label>`;
       }).join('') + (others.length ? '' : '<small>Invite someone from Home → Family to add them here.</small>');
       ready = people.some(person => person.user_id === user);
     }).catch(() => { roster.textContent = 'Family unavailable. Reconnect to edit travellers.'; });
-  } else roster.textContent = membership ? 'Family trip · Ask a family manager to edit travellers.' : 'You';
+  } else roster.textContent = membership ? 'Just you. A family manager can enable family selection by giving you task access.' : 'You';
 
   form.readExtras = values => {
     if (file.disabled || key !== sharedKey || user !== cloud.user()) {
@@ -130,6 +132,7 @@ function bindExtras(form, trip = {}) {
       return null;
     }
     const extras = { cover };
+    if (key && !trip.id) Object.assign(extras, { organiser:user, travellers:[user] });
     if (ready && canManageTasks()) {
       extras.organiser = trip.organiser || user;
       extras.travellers = [...new Set([extras.organiser, ...values.getAll('traveller')])];

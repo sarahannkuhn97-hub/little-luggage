@@ -15,14 +15,14 @@ window.LittleLuggagePush = (() => {
   function controls() {
     if (!membership) return '';
     if (phoneInstallRequired && !installed()) {
-      return '<p class="task-notifications muted">To get task notifications on this device, add Little Luggage to your Home Screen and open it there.</p>';
+      return '<p class="task-notifications muted">To get trip and task notifications on this device, add Little Luggage to your Home Screen and open it there.</p>';
     }
     if (!supported()) return '';
     const saved = localDevice();
     const enabled = saved?.account === cloud.user() && saved.enabled;
     const text = enabled
-      ? 'Task notifications are on for this device.'
-      : 'Get an alert on this device when a task is assigned to you.';
+      ? 'Trip and task notifications are on for this device.'
+      : 'Get an alert on this device when you’re added to a trip or assigned a task.';
     const permissionBlocked = Notification.permission === 'denied';
     return `<div class="task-notifications"><small>${permissionBlocked ? 'Allow notifications in your browser or phone settings.' : text}</small>
       ${!enabled && permissionBlocked ? '' : `<button type="button" class="button" id="task-notifications-button" data-action="task-notifications" ${busy ? 'disabled' : ''}>
@@ -53,13 +53,13 @@ window.LittleLuggagePush = (() => {
       const saved = localDevice();
       if (saved?.account === account && saved.enabled) {
         await disable();
-        notify('Task notifications turned off on this device.');
+        notify('Trip and task notifications turned off on this device.');
         return;
       }
       // Mobile browsers require the permission request inside the tap handler.
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
-        notify('You can allow task notifications in your phone or browser settings.');
+        notify('You can allow trip and task notifications in your phone or browser settings.');
         return;
       }
       const registration = await navigator.serviceWorker.getRegistration();
@@ -81,15 +81,15 @@ window.LittleLuggagePush = (() => {
       await cloud.enablePush(device, subscription.toJSON());
       if (account === cloud.user()) {
         localStorage.setItem(deviceKey, JSON.stringify({ account, id: device, enabled: true }));
-        notify('Task notifications are on for this device.');
+        notify('Trip and task notifications are on for this device.');
       } else {
         await subscription.unsubscribe();
       }
     } catch (error) {
-      notify(error.message || 'Couldn’t change task notifications. Try again.');
+      notify(error.message || 'Couldn’t change trip and task notifications. Try again.');
     } finally {
       busy = false;
-      if (page === 'tasks') render('task-notifications-button');
+      if (page === 'tasks' || page === 'family') render('task-notifications-button');
     }
   }
 

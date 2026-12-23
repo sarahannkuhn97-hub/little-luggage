@@ -130,11 +130,11 @@ function showTodoAssignment(container, visible) {
   status.textContent = 'Loading family members…';
   familyPeople(true).then(family => {
     if (!field.isConnected || account !== taskAccount()) return;
-    const people = family.filter(person => person.user_id !== cloud.user());
+    const people = family.filter(person => person.user_id !== cloud.user() && currentTrip()?.travellers?.includes(person.user_id));
     for (const person of people) select.add(new Option(familyPersonName(person), person.user_id));
     field.dataset.loaded = people.length ? 'ready' : 'empty';
     select.disabled = field.hidden || !people.length;
-    status.textContent = people.length ? '' : 'Invite a family member from Family so you can assign them a to-do.';
+    status.textContent = people.length ? '' : 'Ask the organiser to add someone under Edit trip first.';
   }).catch(() => {
     if (!field.isConnected || account !== taskAccount()) return;
     delete field.dataset.loaded;
@@ -269,10 +269,10 @@ async function assignTasksForm(button) {
   if (!canManageTasks()) return;
   button.disabled = true;
   try {
-    const partners = (await familyPeople(true)).filter(person => person.user_id !== cloud.user());
+    const partners = (await familyPeople(true)).filter(person => person.user_id !== cloud.user() && currentTrip()?.travellers?.includes(person.user_id));
     if (!button.isConnected || account !== taskAccount() || editor.open) return;
     if (!partners.length) {
-      notify('Invite your partner from Family first. They can receive tasks once they join.');
+      notify('Add a traveller under Edit trip before assigning a task.');
       return;
     }
     const trips = data.trips.filter(trip => trip.id===data.active && !trip.sample);
