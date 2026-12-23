@@ -395,8 +395,15 @@ dialog:has(.reuse-review) { padding:16px; overflow:hidden; }
 .reuse-review > * { min-width:0; overflow-wrap:anywhere; }
 .reuse-count { display:flex; align-items:center; justify-content:space-between; }
 .reuse-items { overflow:auto; overscroll-behavior:contain; border-bottom:1px solid var(--line); }
-.reuse-items h3 { position:sticky; top:0; background:var(--moss); color:white; padding:9px 12px; border-radius:10px; font-size:1.2rem; }
-.reuse-items h4 { margin:10px 4px 2px; color:var(--moss); }
+.reuse-items h3 { position:sticky; top:0; background:var(--moss); color:white; padding:0; border-radius:10px; font-size:1.2rem; }
+.reuse-items h4 { margin:6px 0 0; background:var(--tint); color:var(--moss); border-radius:9px; }
+.reuse-items .check.reuse-toggle { font-weight:700; padding:6px 8px; border:0; cursor:pointer; }
+.reuse-toggle [data-count] { margin-left:auto; font:600 13px/1.2 system-ui,sans-serif; }
+.reuse-items h3 input { accent-color:var(--ink); outline:1px solid var(--white); border-radius:3px; }
+.reuse-items h3 input:focus-visible { outline-color:white; }
+.reuse-items [data-scope] > label.check { padding-left:24px; }
+.quick-head .mode:has([data-quick-action="saved"]) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.quick-head .mode button { padding-inline:3px; line-height:1.2; }
 .reuse-items .check { padding:7px 4px; border-bottom:1px solid var(--line); scroll-margin-top:48px; }
 .reuse-review .actions .primary { flex:1; }
 .reuse-review .primary:disabled { opacity:.5; }

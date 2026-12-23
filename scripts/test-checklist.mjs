@@ -34,3 +34,30 @@ assert.ok(all.every(item=>!item.assignedTo && !item.packed && !item.bought));
 assert.equal(JSON.stringify(saved),original);
 assert.equal(target.age,'3');
 console.log('PASS selective import and fresh packing, shopping and to-do state');
+
+target.items[0].packed = true;
+target.shopping[0].bought = true;
+const pending = context.missingChecklistRows(target, rows);
+assert.deepEqual(Array.from(pending, row => row.item.name), ['Cot', 'Tea']);
+context.categories = {baby:'Baby', parent:'For you', todo:'To do'};
+context.escapeHtml = text => text;
+const markup = context.checklistGroups(rows, new Set(pending));
+assert.match(markup, /name="include" value="1"/);
+assert.match(markup, /name="include" value="5"/);
+assert.doesNotMatch(markup, /Bibs|Fruit/);
+assert.equal(context.applyChecklist(target, rows, new Set(['5'])), 1);
+assert.equal(target.shopping[1].name, 'Tea');
+const everyIndex = new Set(Array.from(rows.keys(), String));
+assert.equal(context.applyChecklist(target, rows, everyIndex), 1);
+assert.equal(context.applyChecklist(target, rows, everyIndex), 0);
+assert.equal(target.items[0].packed, true);
+assert.equal(target.shopping[0].bought, true);
+assert.equal(target.items.length, 4);
+assert.equal(target.shopping.length, 2);
+const repeated = context.checklistRows({items:[
+  {name:' BIBS ', category:'baby', heading:'Feeding'},
+  {name:'Bibs', category:'parent', heading:'Feeding'},
+  {name:'Bibs', category:'baby', heading:'Spare bag'},
+]});
+assert.equal(context.missingChecklistRows(target,repeated).length, 2);
+console.log('PASS partial and repeat imports, original indices, packing and purchase progress');

@@ -199,6 +199,7 @@ function openQuickAdd(trip, category, notes = '') {
     <div class="mode" aria-label="Ways to add items">
       <button data-quick-tab="suggestions">Pick items</button>
       <button data-quick-tab="notes">Paste or speak</button>
+      ${!quickAddState.returning && savedChecklists().length ? '<button data-quick-action="saved">Saved checklist</button>' : ''}
     </div></div>
     <div class="quick-body"></div>
     <p class="quick-message muted" role="status"></p>
@@ -416,6 +417,20 @@ editor.addEventListener('click', event => {
     editor.querySelector(`[data-quick-filter="${quickFilter}"]`).focus();
   }
   if (quickAction === 'close') editor.close();
+  if (quickAction === 'saved') {
+    const trip = activeQuickTrip(state);
+    if (!trip || !savedChecklists().length) return quickMessage('No saved checklists available.');
+    // Keep the unsaved picks and note intact if Back is tapped.
+    const previous = [...editor.childNodes];
+    quickAddState = null;
+    useChecklist(trip, () => {
+      editor.classList.add('quick-add-dialog');
+      editor.replaceChildren(...previous);
+      quickAddState = state;
+      button.focus();
+    });
+    return;
+  }
   if (quickAction === 'speak') speakPacking();
   if (quickAction === 'add') addQuickItems(state);
   if (quickAction === 'custom') {

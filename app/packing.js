@@ -1076,24 +1076,51 @@ function checklistRows(saved) {
   ];
 }
 
-function checklistGroups(rows) {
+// Count occurrences so a saved list can deliberately contain two identical rows.
+function missingChecklistRows(trip, rows) {
+  const key = ({section, heading, item}) => JSON.stringify([
+    section, heading?.trim().toLowerCase(), item.name.trim().toLowerCase().replace(/\s+/g, ' '),
+  ]);
+  const existing = new Map();
+  for (const row of checklistRows(trip)) {
+    const name = key(row);
+    existing.set(name, (existing.get(name) ?? 0) + 1);
+  }
+  return rows.filter(row => {
+    const name = key(row);
+    const count = existing.get(name);
+    if (!count) return true;
+    existing.set(name, count - 1);
+    return false;
+  });
+}
+
+function checklistGroups(rows, available) {
+  const toggle = title => `<label class="check reuse-toggle"><input type="checkbox" data-group checked>
+    <span>${escapeHtml(title)}</span><span data-count aria-hidden="true"></span></label>`;
   return Object.entries({ ...categories, shopping: 'Shopping' }).map(([section, title]) => {
     const groups = new Map();
-    rows.forEach(({item, section: key, heading}, index) => {
-      if (key !== section) return;
+    rows.forEach((row, index) => {
+      const {item, section: key, heading} = row;
+      if (key !== section || !available.has(row)) return;
       if (!groups.has(heading)) groups.set(heading, []);
       groups.get(heading).push(`<label class="check"><input type="checkbox" name="include" value="${index}" checked>
         <span>${item.quantity > 1 ? escapeHtml(item.quantity) + ' × ' : ''}${escapeHtml(item.name)}${item.needsBuying ? '<small> · To buy</small>' : ''}</span></label>`);
     });
     if (!groups.size) return '';
-    return `<section><h3>${title}</h3>${[...groups].map(([heading, labels]) =>
-      `${heading ? `<h4>${escapeHtml(heading)}</h4>` : ''}${labels.join('')}`).join('')}</section>`;
+    return `<section data-scope><h3>${toggle(title)}</h3>${[...groups].map(([heading, labels]) =>
+      `<div data-scope>${heading ? `<h4>${toggle(heading)}</h4>` : ''}${labels.join('')}</div>`).join('')}</section>`;
   }).join('');
 }
 
 function applyChecklist(trip, rows, selected) {
-  rows.forEach(({item, section}, index) => {
+  const available = new Set(missingChecklistRows(trip, rows));
+  let added = 0;
+  rows.forEach((row, index) => {
+    if (!available.has(row)) return;
+    const { item, section } = row;
     if (!selected.has(String(index))) return;
+    added++;
     if (section === 'shopping') {
       (trip.shopping ??= []).push({ id: id(), name:item.name, quantity:item.quantity, bought:false });
     } else {
@@ -1102,11 +1129,12 @@ function applyChecklist(trip, rows, selected) {
         needsBuying:!!needsBuying, packed:false, bought:false });
     }
   });
+  return added;
 }
 
-function useChecklist(trip) {
+function useChecklist(trip, backToAdd) {
   const key = sharedKey;
-  const sources = savedChecklists().filter(source => source.id !== trip.id);
+  const sources = savedChecklists().filter(source => backToAdd || source.id !== trip.id);
   const target = () => key === sharedKey && currentTrip()?.id === trip.id ? currentTrip() : null;
   const close = message => {
     const current = target();
@@ -1139,29 +1167,45 @@ function useChecklist(trip) {
   function review(source) {
     const saved = source.savedChecklist;
     const rows = checklistRows(saved);
+    const missing = new Set(missingChecklistRows(target() ?? trip, rows));
+    const existing = rows.length - missing.size;
+    const hint = !missing.size ? 'Everything on this checklist is already on your trip.'
+      : existing ? `${existing} already on this trip. Only missing items are shown.`
+      : `Untick anything you don’t need for ${escapeHtml(trip.name)}.`;
+    editor.classList.remove('quick-add-dialog');
     editor.innerHTML = `<form class="reuse-review">
       <h2 id="dialog-title">Use your checklist</h2>
       <label>Saved checklist<select name="source">${sources.map((entry,i) =>
         `<option value="${i}" ${entry === source ? 'selected' : ''}>${escapeHtml(entry.savedChecklist.name)} · ${escapeHtml(formatDate(entry.departure, {day:'numeric', month:'short', year:'numeric'}))}</option>`).join('')}</select></label>
-      <p class="muted">Untick anything you don’t need for ${escapeHtml(trip.name)}.</p>
+      <p class="muted">${hint}</p>
       <div class="reuse-count"><label class="check"><input type="checkbox" data-all checked>Select all</label><small aria-live="polite"></small></div>
-      <div class="reuse-items">${checklistGroups(rows)}</div>
+      <div class="reuse-items">${checklistGroups(rows, missing)}</div>
       <div class="actions"><button type="button" class="button" data-back>Back</button>
         <button type="submit" class="button primary">Save</button></div></form>`;
     const form = editor.querySelector('form');
     const all = form.querySelector('[data-all]');
     const boxes = [...form.querySelectorAll('[name=include]')];
+    const groups = [all, ...form.querySelectorAll('[data-group]')].map(toggle => {
+      const scope = toggle.closest('[data-scope]');
+      const children = scope ? [...scope.querySelectorAll('[name=include]')] : boxes;
+      toggle.onchange = () => { for (const box of children) box.checked = toggle.checked; };
+      return {toggle, children, counter:toggle.parentElement.querySelector('[data-count]')};
+    });
     function update() {
+      for (const {toggle, children, counter} of groups) {
+        const checked = children.filter(box => box.checked).length;
+        toggle.checked = checked > 0 && checked === children.length;
+        toggle.indeterminate = checked > 0 && checked < children.length;
+        toggle.disabled = !children.length;
+        if (counter) counter.textContent = `${checked}/${children.length}`;
+      }
       const count = boxes.filter(box => box.checked).length;
-      all.checked = count === boxes.length;
-      all.indeterminate = count > 0 && count < boxes.length;
       form.querySelector('[aria-live]').textContent = `${count} of ${boxes.length} selected`;
       form.querySelector('[type=submit]').disabled = count === 0;
     }
-    all.onchange = () => { for (const box of boxes) box.checked = all.checked; };
     form.onchange = update;
     form.elements.source.onchange = event => review(sources[event.target.value]);
-    form.querySelector('[data-back]').onclick = prompt;
+    form.querySelector('[data-back]').onclick = backToAdd ?? prompt;
     bindSubmit(form, values => {
       const current = target();
       const latest = savedChecklists().find(entry => entry.id === source.id);
@@ -1170,14 +1214,16 @@ function useChecklist(trip) {
       }
       const selected = new Set(values.getAll('include'));
       if (!selected.size) return;
-      applyChecklist(current, rows, selected);
+      const added = applyChecklist(current, rows, selected);
+      if (!added) return close('These items are already on your trip.');
       save();
-      close(`Added ${selected.size} ${selected.size === 1 ? 'item' : 'items'} to ${current.name}.`);
+      close(`Added ${added} ${added === 1 ? 'item' : 'items'} to ${current.name}.`);
     });
     update();
     form.elements.source.focus();
   }
-  if (sources.length) prompt();
+  if (backToAdd && sources.length) review(sources[0]);
+  else if (sources.length) prompt();
   else continueSharedNote(trip);
 }
 
