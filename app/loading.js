@@ -13,16 +13,19 @@
     setTimeout(() => splash.remove(), reduced ? 0 : 200);
   }
 
-  // Give the welcome photo a moment on a fast start. Never trap an offline user behind it.
-  const photoReady = new Promise(resolve => {
-    const play = () => setTimeout(resolve, reduced ? 0 : 1550);
+  // Start the lid and stars together once the artwork is available.
+  const sceneReady = new Promise(resolve => {
+    const play = () => {
+      if (!reduced) splash.classList.add('unpacking');
+      setTimeout(resolve, reduced ? 0 : 1550);
+    };
     if (!picture || picture.complete) play();
     else {
       picture.addEventListener('load', play, {once:true});
       picture.addEventListener('error', resolve, {once:true});
     }
   });
-  window.finishWelcome = () => photoReady.then(close);
+  window.finishWelcome = () => sceneReady.then(close);
   setTimeout(close, 4900);
 
   // Standalone installations and Android WebViews may lack browser pull-to-refresh.

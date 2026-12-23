@@ -542,7 +542,50 @@ html.pull-enabled { overscroll-behavior-y:contain }
   display:flex; flex-direction:column; justify-content:center; align-items:center;
   color:#355531; transition:opacity .18s ease; animation:welcome-failsafe .2s 6s forwards;
 }
-#welcome img { width:min(78vw,48vh,350px); height:auto; object-fit:contain; border-radius:20px; box-shadow:0 6px 20px #473d251a; margin-bottom:22px }
+.suitcase-scene {
+  position:relative; width:min(93vw,54vh,410px); aspect-ratio:1; margin-bottom:10px;
+  --edge-fade:transparent,#000 8%,#000 92%,transparent;
+  -webkit-mask-image:linear-gradient(to right,var(--edge-fade)),linear-gradient(var(--edge-fade));
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,var(--edge-fade)),linear-gradient(var(--edge-fade));
+  mask-composite:intersect;
+}
+.suitcase-scene>img { display:block; width:100%; height:auto }
+/* The lower front panel pivots below the shoes, leaving the seated boys still. */
+.case-opening {
+  position:absolute; left:15%; top:76.5%; width:70%; height:12.5%; perspective:500px;
+  opacity:0; border-radius:9% / 32%;
+  background:linear-gradient(#784022,#b16326 18%,#ffd271 56%,#fff4b3);
+  box-shadow:inset 0 1px 4px #60280e;
+}
+.case-lid {
+  position:absolute; inset:0; overflow:hidden; border-radius:inherit;
+  transform-origin:50% 100%; box-shadow:0 1px 3px #74370488;
+}
+.case-lid img { position:absolute; width:142.857143%; max-width:none; height:800%; left:-21.428571%; top:-612% }
+.case-lid::after { content:""; position:absolute; inset:0; border-radius:inherit; border-top:2px solid #ffdb8a; box-shadow:inset 0 -2px 3px #a9511c66 }
+.case-light { position:absolute; inset:-60% -6% 0; background:radial-gradient(ellipse at 50% 70%,#fffce1 5%,#ffea83aa 32%,transparent 69%); opacity:0 }
+.case-opening i {
+  position:absolute; top:28%; left:var(--x); width:7%; aspect-ratio:1; opacity:0;
+  background:#fffce7; clip-path:polygon(50% 0,62% 37%,98% 50%,62% 62%,50% 100%,38% 62%,2% 50%,38% 37%);
+}
+.case-opening i:nth-of-type(1) { --x:10%; --drift:-120%; --rise:-280%; --delay:.04s }
+.case-opening i:nth-of-type(2) { --x:28%; --drift:30%; --rise:-405%; --delay:.12s }
+.case-opening i:nth-of-type(3) { --x:47%; --drift:-26%; --rise:-530%; --delay:.01s }
+.case-opening i:nth-of-type(4) { --x:66%; --drift:80%; --rise:-334%; --delay:.16s }
+.case-opening i:nth-of-type(5) { --x:82%; --drift:150%; --rise:-410%; --delay:.08s }
+.unpacking .case-opening { animation:case-show 1.55s infinite }
+.unpacking .case-lid { animation:case-open 1.55s infinite }
+.unpacking .case-light { animation:case-glow 1.55s infinite }
+.unpacking .case-opening i { animation:case-star 1.55s var(--delay) infinite }
+@keyframes case-show { 0%,9%,95%,100% {opacity:0} 16%,87% {opacity:1} }
+@keyframes case-open { 0%,16%,89%,100% {transform:rotateX(0)} 43% {transform:rotateX(-68deg)} 53%,66% {transform:rotateX(-62deg)} }
+@keyframes case-glow { 0%,25%,84%,100% {opacity:0} 45%,60% {opacity:1} }
+@keyframes case-star {
+  0%,31% {opacity:0;transform:scale(.1)}
+  43%,59% {opacity:1}
+  79%,100% {opacity:0;transform:translate(var(--drift),var(--rise)) rotate(100deg) scale(1.4)}
+}
 #welcome strong { font:700 clamp(26px,7.4vw,35px)/1.2 Georgia,serif; letter-spacing:-.035em }
 #welcome span { font-weight:550; margin-top:9px; color:#72705a; font-size:.94rem }
 #welcome.leaving { opacity:0; pointer-events:none }
