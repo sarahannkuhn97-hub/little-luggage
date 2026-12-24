@@ -8,7 +8,7 @@ let tasksError = '';
 const taskLinkPattern = /^task=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 let linkedTask = location.hash.slice(1).match(taskLinkPattern)?.[1] ?? null;
 let focusLinkedTask = Boolean(linkedTask);
-const completingTasks = new Set();
+const completingTasks = new Map();
 let assigneeDirectory;
 let assigneeRequest;
 
@@ -81,7 +81,11 @@ function checklistTaskItem(trip, item) {
 }
 
 function todoDone(item, task) {
-  return task?.completed ?? Boolean(item.packed);
+  return task ? taskDone(task) : Boolean(item.packed);
+}
+
+function taskDone(task) {
+  return completingTasks.get(task.id) ?? task.completed;
 }
 
 function refreshChecklistTaskRows() {
@@ -175,7 +179,7 @@ function syncTasks() {
 }
 
 function taskCount() {
-  return tripTasks.filter(task => task.trip_id===data.active && task.assigned_to === cloud.user() && !task.completed).length;
+  return tripTasks.filter(task => task.trip_id===data.active && task.assigned_to === cloud.user() && !taskDone(task)).length;
 }
 
 function refreshTaskView() {
@@ -254,7 +258,7 @@ function taskRow(task, editable) {
   const details = [trip?.name || 'Trip', task.due_on && `Due ${formatDate(task.due_on)}`].filter(Boolean).join(' · ');
   const title = `<span><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(details)}</small></span>`;
   return `<li class="task-row" ${linkedTask === task.id ? `id="linked-task-${task.id}" tabindex="-1"` : ''}>${editable
-    ? `<label class="check"><input id="task-${task.id}" data-task-complete="${task.id}" type="checkbox" ${task.completed ? 'checked' : ''} ${completingTasks.has(task.id) ? 'disabled' : ''}>${title}</label>`
+    ? `<label class="check"><input id="task-${task.id}" data-task-complete="${task.id}" type="checkbox" ${taskDone(task) ? 'checked' : ''} ${completingTasks.has(task.id) ? 'disabled' : ''}>${title}</label>`
     : `${title}<span class="task-state ${task.completed ? 'done' : ''}">${task.completed ? 'Done' : 'To do'}</span>`}</li>`;
 }
 
@@ -347,7 +351,7 @@ async function completeTripTask(input) {
   const completed = input.checked;
   const task = tripTasks.find(task => task.id === taskId && task.assigned_to === cloud.user());
   if (!account || !task || completingTasks.has(taskId)) return;
-  completingTasks.add(taskId);
+  completingTasks.set(taskId, completed);
   input.disabled = true;
   try {
     await tasksRequest;

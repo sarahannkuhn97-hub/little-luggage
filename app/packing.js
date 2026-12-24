@@ -168,8 +168,10 @@ function save() {
     if (sharedKey) {
       for (const trip of data.trips) {
         const original = baseline.get(trip.id)?.content;
-        if (JSON.stringify(trip) !== JSON.stringify(original)) {
-          pending[trip.id] = { base: pending[trip.id]?.base ?? original ?? null, local: structuredClone(trip) };
+        const queued = pending[trip.id];
+        // A second tap may undo a change that is already on its way to the server.
+        if (JSON.stringify(trip) !== JSON.stringify(queued?.local ?? original)) {
+          pending[trip.id] = { base: queued ? queued.base : original ?? null, local: structuredClone(trip) };
         }
       }
       persistPending();
@@ -191,7 +193,7 @@ async function writeTrip(family, entry) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const latest = (await cloud.trips(family)).find(row => row.id === entry.local.id);
     if (!latest && entry.base) return null; // Access was revoked while this device was offline.
-    const content = mergeTrip(entry.base, entry.local, latest?.content);
+    const content = mergeTrip(entry.base, structuredClone(entry.local), latest?.content);
     refreshReturnItems(content);
     try {
       const saved = await cloud.write(family, content, latest?.revision);
@@ -208,6 +210,7 @@ function syncShared() {
   const key = sharedKey;
   const family = membership.family_id;
   const current = () => key === sharedKey;
+  let followUp = false;
   syncWork = (async () => {
     const access = await cloud.membership();
     if (!current()) return;
@@ -237,7 +240,9 @@ function syncShared() {
         persistPending();
         continue;
       }
-      baseline.set(id, saved);
+      // Until the final read updates the screen, new taps are relative to what
+      // we sent. The server may already have merged another traveller's edits.
+      baseline.set(id, { ...saved, content: entry.local });
       if (pending[id] === entry) delete pending[id];
       else pending[id].base = entry.local;
       persistPending();
@@ -255,7 +260,8 @@ function syncShared() {
     sharedTrips.sort((a, b) => b.departure.localeCompare(a.departure));
     if (JSON.stringify(data.trips) !== JSON.stringify(sharedTrips)) {
       const revoked = data.active && !sharedTrips.some(trip => trip.id === data.active);
-      data.trips = sharedTrips;
+      // Editing the screen must never mutate a saved revision or an in-flight write.
+      data.trips = structuredClone(sharedTrips);
       if (revoked) {
         if (editor.open) editor.close();
         tripTasks = tripTasks.filter(task => sharedTrips.some(t => t.id === task.trip_id));
@@ -272,6 +278,7 @@ function syncShared() {
         render(document.activeElement?.id);
       }
     }
+    followUp = Object.keys(pending).length > 0;
   })().catch(error => {
     if (!current()) return;
     if (!cloud.user() || error.status === 401) {
@@ -279,7 +286,10 @@ function syncShared() {
       render();
     }
     if (Object.keys(pending).length) notify(error.message);
-  }).finally(() => { syncWork = null; });
+  }).finally(() => {
+    syncWork = null;
+    if (followUp && current()) syncShared();
+  });
   return syncWork;
 }
 
@@ -333,13 +343,15 @@ async function connectFamily() {
     }
     persistPending();
     baseline = new Map(rows.map(row => [row.id, row]));
-    data.trips = Object.values(pending).map(entry => entry.local);
-    data.trips.push(...rows.filter(row => !pending[row.id]).map(row => row.content));
+    data.trips = structuredClone([
+      ...Object.values(pending).map(entry => entry.local),
+      ...rows.filter(row => !pending[row.id]).map(row => row.content),
+    ]);
     localStorage.setItem(membershipKey, JSON.stringify(nextMembership));
   } else {
     // Only the organiser can reopen a shared trip without rechecking access.
     data.trips = data.trips.filter(t => t.organiser === user);
-    baseline = new Map(data.trips.map(trip => [trip.id, { content: pending[trip.id]?.base ?? trip }]));
+    baseline = new Map(data.trips.map(trip => [trip.id, { content: pending[trip.id]?.base ?? structuredClone(trip) }]));
     accountMessage = 'Showing your saved trips. Changes will sync when you reconnect.';
   }
   if (!currentTrip()) data.active = data.trips.find(trip => trip.id === previous)?.id ?? data.trips[0]?.id ?? null;
