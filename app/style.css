@@ -1094,6 +1094,7 @@ dialog.portion-dialog{width:min(92%,420px);height:fit-content;max-height:90dvh;b
 .daily-card header,.daily-card summary{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 13px 9px 17px;background:linear-gradient(115deg,#f6f6e9,#e8eed9)}
 .daily-card header button{background:linear-gradient(#426e35,#2b5322);color:white;padding:0 14px 0 10px;border-radius:28px;white-space:nowrap;font-size:15px}
 .daily-card h2,.daily-card summary{font:700 21px/1.2 Georgia,serif;margin:0;letter-spacing:-.02em}
+.daily-card > .empty{padding:18px 17px;margin:0;line-height:1.5}
 .daily-card .items{padding:0 8px 0 15px;margin:0}
 .daily-card .item{min-height:54px;padding:0;align-items:center}
 .daily-card .item label{align-items:center;min-height:50px;gap:12px;font-size:17px}
