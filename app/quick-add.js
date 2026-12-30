@@ -132,255 +132,120 @@ const NOTE_LIMIT = 12000;
 let quickAddState;
 let sharedNoteDraft = '';
 
-function openHeadingAdd(trip, category, heading) {
-  const returning = page !== 'todo' && mode === 'back';
-  const form = openForm(`Add items under ${escapeHtml(heading)}`, `
-    <label for="heading-items">Item names</label>
-    <p id="heading-items-help" class="muted">Use a new line or comma between items.</p>
-    <textarea id="heading-items" name="headingItems" aria-describedby="heading-items-help"
-      rows="5" maxlength="${NOTE_LIMIT}" required placeholder="Camp cot&#10;Mattress&#10;Sheets"></textarea>
-    ${!returning && category === TODO ? todoAssignmentField() : ''}
-    ${returning ? '' : '<label class="check"><input type="checkbox" name="needsBuying"> Need to buy these items</label>'}`,
-  (values, form) => {
-    const field = form.elements.headingItems;
-    const latest = data.trips.find(entry => entry.id === trip.id);
-    const list = returning ? latest?.returning : latest?.items;
-    if (!list) {
-      field.setCustomValidity('This checklist is unavailable. Close this form and open the trip again.');
-      field.reportValidity();
-      return;
-    }
-    const entries = values.get('headingItems').split(/[\r\n,]+/)
-      .map(name => name.trim()).filter(Boolean).map(packingQuantity);
-    if (!entries.length || entries.some(([name]) => name.length > 100)) {
-      field.setCustomValidity(entries.length ? 'Keep each item name to 100 characters or fewer.' : 'Enter at least one item name.');
-      field.reportValidity();
-      return;
-    }
-    const items = entries.map(([name, quantity]) => {
-      const suggestion = lookupPacking(name, category);
-      const match = suggestion?.category === category ? suggestion : null;
-      return {
-        id: id(), name, heading, category, quantity: Math.max(1, quantity ?? 1),
-        timing: match?.timing ?? EARLY, note: '', packed: false, home: false,
-        returnable: category !== TODO && (match?.returnable ?? true),
-        ...(returning ? { returnOnly: true } : {}),
-        ...(values.has('needsBuying') ? { needsBuying: true } : {}),
-        ...(category === TODO && values.get('assignedTo') ? { assignedTo: values.get('assignedTo') } : {}),
-      };
-    });
-    list.push(...items);
-    if (!returning) refreshReturnItems(latest);
-    collapsedHeadings.delete(headingKey(latest, returning, category, heading));
-    const firstItem = 'item-' + items[0].id;
-    finish(`${items.length} ${items.length === 1 ? 'item' : 'items'} added under ${heading}.`, firstItem);
-    document.getElementById(firstItem)?.scrollIntoView({ block: 'nearest' });
-  }, { label: 'Add items' });
-  showTodoAssignment(form, !returning && category === TODO);
-  form.elements.headingItems.oninput = event => event.target.setCustomValidity('');
+function openHeadingAdd(trip,category,heading){
+  openQuickAdd(trip,category,'',heading);
 }
 
-function openQuickAdd(trip, category, notes = '') {
-  if (editor.open) editor.close();
-  quickAddState = {
-    tripId: trip.id, returning: page !== 'todo' && mode === 'back', category, filter: category ?? 'all', search: '',
-    tab: notes ? 'notes' : 'suggestions', notes: notes.slice(0, NOTE_LIMIT), review: null, chosen: new Set(),
-  };
+function openQuickAdd(trip,category,notes='',heading=''){
+  if(editor.open)editor.close();
+  category=category || (trip.withBaby===false ? PARENT : packView);
+  const returning=page==='packing' && mode==='back';
+  const catalogue=QUICK_CATALOGUE.filter(item=>item.category===category);
+  const seen=new Set(catalogue.map(itemKey));
+  for(const item of packingSuggestions(trip)){
+    if(item.category===category&&!seen.has(itemKey(item))){
+      catalogue.push(item);
+      seen.add(itemKey(item));
+    }
+  }
+  const list=(returning?trip.returning:trip.items)||[];
+  const headings=[...new Set([...list.filter(i=>i.category===category).map(packingHeading),...catalogue.map(i=>i.heading)])];
+  const state=quickAddState={tripId:trip.id,category,returning,catalogue,headings,chosen:new Set(),buy:new Set(),
+    expanded:new Set(),heading:heading||'',rows:[],tab:heading||notes?'custom':'suggestions'};
+  if(notes)state.rows=packingDrafts(notes,category).map(i=>({name:i.name+(i.quantity>1?' x'+i.quantity:''),heading:i.heading}));
+  if(!state.rows.length)state.rows.push({name:''});
   editor.classList.add('quick-add-dialog');
-  editor.innerHTML = `<div class="quick-head"><div class="card-header"><h2 id="dialog-title">Add to checklist</h2>
-      <button class="icon-button" aria-label="Close add items" data-quick-action="close">×</button></div>
-    <button type="button" class="button primary quick-saved" data-quick-action="saved">
-      ${icon('tasks')} <span>Add from checklist<small>${quickAddState.returning ? 'Add to Going away' : 'Saved checklists &amp; previous trips'}</small></span> ${icon('chevron')}
-    </button>
-    <div class="mode" aria-label="Ways to add items">
-      <button data-quick-tab="suggestions">Pick items</button>
-      <button data-quick-tab="notes">Paste or speak</button>
-    </div></div>
-    <div class="quick-body"></div>
-    <p class="quick-message muted" role="status"></p>
-    <footer class="quick-footer"><button class="button quick-custom" data-quick-action="custom" aria-labelledby="quick-custom-label" aria-describedby="quick-custom-help">
-      ${icon('plus')} <span id="quick-custom-label">Add New Item</span><small id="quick-custom-help">Create an item that isn’t in the suggestions.</small></button>
-      ${quickAddState.returning ? '' : todoAssignmentField()}
-      ${quickAddState.returning ? '' : '<label class="check quick-buy" hidden><input type="checkbox" data-quick-buy> Need to buy the selected items</label>'}
-      <button class="button primary" data-quick-action="add">Add items</button></footer>`;
-  renderQuickTab(quickAddState);
+  drawPicker(state);
   editor.showModal();
-  editor.querySelector('[aria-pressed=true]').focus();
 }
 
-function quickGroups(state) {
-  const groups = state.returning ? { baby: categories.baby, parent: categories.parent } : {...categories};
-  if (activeQuickTrip(state)?.withBaby===false) delete groups.baby;
-  return groups;
+function activeQuickTrip(state){return data.trips.find(t=>t.id===state.tripId)}
+function quickTripItems(state){
+ const trip=activeQuickTrip(state);
+ return (state.returning?trip?.returning:trip?.items)||[];
 }
-
-function activeQuickTrip(state) {
-  return data.trips.find(trip => trip.id === state.tripId);
+function quickMessage(text){editor.querySelector('.quick-message').textContent=text}
+function buyButton(s,idx,active){
+ return s.returning||s.category===TODO?'':`<button type="button" class="buy-chip" data-buy-index="${idx}" aria-pressed="${!!active}">${icon('basket')}Buy</button>`;
 }
-
-function quickTripItems(state) {
-  const trip = activeQuickTrip(state);
-  return (state.returning ? trip?.returning : trip?.items) ?? [];
+function drawPicker(s){
+ const custom=s.tab==='custom';
+ const trip=activeQuickTrip(s);
+ const existing=new Set(quickTripItems(s).map(itemKey));
+ const groups=new Map();
+ s.catalogue.forEach((entry,i)=>{
+   if(!groups.has(entry.heading))groups.set(entry.heading,[]);
+   const added=existing.has(itemKey(entry));
+   groups.get(entry.heading).push(`<div class="pick-line"><label><input type="checkbox" data-pick="${i}" ${added?'disabled checked':s.chosen.has(i)?'checked':''}><span>${escapeHtml(entry.name)}${entry.quantity>1?' ×'+entry.quantity:''}${added?'<small>Already added</small>':''}</span></label>${added?'':buyButton(s,i,s.buy.has(i))}</div>`);
+ });
+ const suggestions=[...groups].map(([name,options],i)=>`<details class="pick-group" ${s.expanded.has(i)?'open':''}><summary>${icon('chevron')}${escapeHtml(name)}<small></small></summary>${options.join('')}</details>`).join('');
+ editor.innerHTML=`<div class="quick-head"><div class="card-header">
+ <div><small class="pick-caption">${categories[s.category]}</small><h2 id="dialog-title">${custom?'Add new item':'Suggested list'}</h2></div>
+ <button class="icon-button" data-act="close" aria-label="Close">×</button></div>
+ ${custom?'<button class="text-button pick-back" data-act="back">‹ Suggested list</button>':`<button class="button primary pick-new" data-act="custom">${icon('plus')} Add new item</button>`}</div>
+ <div class="quick-body pick-body">${custom?`<label class="quick-label">Heading<select data-heading-choice>
+ <option value="">Choose a heading</option>${s.headings.map(h=>`<option value="${escapeHtml(h)}" ${h===s.heading?'selected':''}>${escapeHtml(h)}</option>`).join('')}
+ <option value="__new" ${s.heading==='__new'?'selected':''}>+ New heading</option></select></label>
+ <input data-new-heading aria-label="New heading" maxlength="60" placeholder="Name your heading" value="${escapeHtml(s.newHeading||'')}" ${s.heading==='__new'?'':'hidden'}>
+ <strong class="entry-label">Items</strong>
+ <div data-lines></div><button class="button more-line" data-act="more">${icon('plus')} Add another item</button>`:
+ `${suggestions}${trip&&checklistSources(trip,true).length?'<button class="text-button saved-link" data-quick-action="saved">Add from checklist</button>':''}`}</div>
+ <footer class="quick-footer">${s.category===TODO?todoAssignmentField():''}<small class="quick-message" role="status"></small>
+ <button class="button primary" data-act="save">Add to checklist</button></footer>`;
+ showTodoAssignment(editor,s.category===TODO);
+ if(custom)drawLines(s);
+ editor.querySelectorAll('.pick-group').forEach((g,i)=>g.ontoggle=()=>g.open?s.expanded.add(i):s.expanded.delete(i));
+ updatePicker(s);
 }
-
-function quickMessage(message) {
-  editor.querySelector('.quick-message').textContent = message;
+function drawLines(s){
+ editor.querySelector('[data-lines]').innerHTML=s.rows.map((row,i)=>`<div class="pick-line"><input type="text" data-line="${i}" aria-label="Item ${i+1}" maxlength="100" placeholder="Item ${i+1}" value="${escapeHtml(row.name)}">${buyButton(s,i,row.buy)}<button class="remove-line" aria-label="Remove item ${i+1}" data-remove-line="${i}">×</button></div>`).join('');
 }
-
-function renderQuickTab(state) {
-  for (const button of editor.querySelectorAll('[data-quick-tab]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.quickTab === state.tab));
-  }
-  const body = editor.querySelector('.quick-body');
-  body.scrollTop = 0;
-  if (state.tab === 'suggestions') {
-    const groups = { all: 'Everyone', ...quickGroups(state) };
-    body.innerHTML = `<label class="quick-label">Find an item<input type="search" placeholder="Search, e.g. nappies" data-quick-search value="${escapeHtml(state.search)}"></label>
-      <div class="quick-filters" aria-label="Filter suggestions">${Object.entries(groups).map(([key, label]) =>
-        `<button class="button" data-quick-filter="${key}" aria-pressed="${key === state.filter}">${label}</button>`).join('')}</div>
-      <div data-quick-results></div>`;
-    renderQuickSuggestions(state);
-  } else if (state.review) {
-    const groups = quickGroups(state);
-    body.innerHTML = `<p class="muted">Edit any item or untick it to leave it out.</p>
-      <button class="button list-foot" data-quick-action="revise">Back to note</button>
-      <div class="quick-review">${state.review.map((entry, index) =>
-        `<div class="review-row" data-review="${index}">
-          <input type="checkbox" aria-label="Include item ${index + 1}" data-field="selected" ${entry.selected ? 'checked' : ''}>
-          <div><input type="text" maxlength="100" aria-label="Item ${index + 1} name" data-field="name" value="${escapeHtml(entry.name)}">
-          <div class="review-fields"><select aria-label="Item ${index + 1} category" data-field="category">
-            ${selectOptions(groups, entry.category in groups ? entry.category : (groups.baby ? BAG : PARENT))}</select>
-            <label>Qty <input type="number" min="1" max="999" data-field="quantity" value="${entry.quantity}"></label></div></div>
-        </div>`).join('')}</div>`;
-  } else {
-    body.innerHTML = `<label class="quick-label">Your list
-      <textarea data-quick-notes maxlength="${NOTE_LIMIT}" rows="6" placeholder="Nappies&#10;Frozen milk x2&#10;Ubuntu">${escapeHtml(state.notes)}</textarea></label>
-      <p class="muted">Copy text from Notes, use commas or new lines, or say “next item” between items.</p>
-      <div class="quick-filters"><button class="button" data-quick-action="speak">Speak list</button>
-      <label class="button quick-file">Import .txt<input type="file" accept=".txt,text/plain" aria-label="Import text file" data-quick-file></label>
-      <button class="button" data-quick-action="review" ${state.notes.trim() ? '' : 'disabled'}>Review list</button></div>`;
-  }
-  updateQuickCount(state);
+function updatePicker(s){
+ const count=s.chosen.size+s.rows.filter(row=>row.name.trim()).length;
+ const save=editor.querySelector('[data-act=save]');
+ save.disabled=!count;
+ save.textContent='Add to checklist'+(count?' ('+count+')':'');
+ for(const group of editor.querySelectorAll('.pick-group')){
+   const n=group.querySelectorAll('input:checked:enabled').length;
+   group.querySelector('summary small').textContent=n?n+' selected':'';
+ }
 }
-
-function renderQuickSuggestions(state) {
-  const existing = new Set(quickTripItems(state).map(itemKey));
-  const groups = new Map();
-  const query = packingName(state.search);
-  QUICK_CATALOGUE.forEach((entry, index) => {
-    if (!quickGroups(state)[entry.category] || (state.filter !== 'all' && state.filter !== entry.category)) return;
-    if (query && !packingName([entry.name, entry.heading, ...entry.aliases].join(' ')).includes(query)) return;
-    const group = categories[entry.category] + ' · ' + entry.heading;
-    if (!groups.has(group)) groups.set(group, []);
-    const added = existing.has(itemKey(entry));
-    groups.get(group).push(`<label class="quick-option"><input type="checkbox" data-quick-pick="${index}"
-      ${state.chosen.has(index) ? 'checked' : ''} ${added ? 'disabled' : ''}>
-      <span>${entry.name}${entry.quantity > 1 ? ` <small>×${entry.quantity}</small>` : ''}${added ? ' <small>Already added</small>' : ''}</span></label>`);
-  });
-  editor.querySelector('[data-quick-results]').innerHTML = [...groups].map(([name, entries]) =>
-    `<section class="quick-group"><h3>${name}</h3>${entries.join('')}</section>`).join('') || '<p class="empty">No matches. You can add a new item below.</p>';
+function insertLines(s,names,index){
+ const rows=names.filter(Boolean).map(name=>({name:name.slice(0,100)}));
+ if(!rows.length)return;
+ if(index===undefined)index=s.rows.findIndex(r=>!r.name.trim());
+ if(index<0)s.rows.push(...rows);
+ else {rows[0].buy=s.rows[index].buy;s.rows.splice(index,1,...rows)}
+ drawLines(s);updatePicker(s);
 }
-
-function selectedQuickEntries(state) {
-  const reviewed = (state.review ?? []).filter(entry => entry.selected && entry.name.trim());
-  return [...reviewed, ...[...state.chosen].map(index => QUICK_CATALOGUE[index])];
+function savePicker(s){
+ const trip=activeQuickTrip(s);
+ if(!trip||trip!==currentTrip()||(s.returning&&!trip.returning))return quickMessage('Reopen this trip to add items.');
+ const list=quickTripItems(s),category=s.category;
+ const heading=s.heading==='__new'?(s.newHeading||'').trim():s.heading;
+ const drafts=[...s.chosen].map(i=>({...s.catalogue[i],buy:s.buy.has(i)}));
+ for(const row of s.rows){
+   if(!row.name.trim())continue;
+   const [name,quantity]=packingQuantity(row.name.trim());
+   if(!name.trim())return quickMessage('Enter an item name.');
+   const match=lookupPacking(name,category);
+   drafts.push({name,quantity:quantity||1,category,heading:heading||row.heading||'Essentials',timing:match?.timing||EARLY,returnable:match?.returnable??true,buy:row.buy});
+ }
+ const seen=new Set(list.map(itemKey));
+ const assigned=editor.querySelector('#todo-assignee:enabled')?.value;
+ const entries=[];
+ for(const item of drafts){
+   if(seen.has(itemKey(item)))return quickMessage(item.name+' is already on the list. Remove the duplicate to continue.');
+   seen.add(itemKey(item));
+   entries.push({id:id(),category,name:item.name,heading:item.heading,quantity:item.quantity||1,packed:false,home:false,note:item.note||'',timing:item.timing,returnable:category!==TODO&&item.returnable!==false,
+   ...(s.returning?{returnOnly:true}:{}),...(item.buy?{needsBuying:true}:{}),...(assigned?{assignedTo:assigned}:{})});
+ }
+ if(!entries.length)return;
+ list.push(...entries);
+ for(const item of entries)collapsedHeadings.delete(headingKey(trip,s.returning,category,item.heading));
+ if(!s.returning)refreshReturnItems(trip);
+ finish(entries.length===1?'Item added.':entries.length+' items added.','item-'+entries[0].id);
 }
-
-function updateQuickCount(state) {
-  const entries = selectedQuickEntries(state);
-  const count = entries.length;
-  const button = editor.querySelector('[data-quick-action="add"]');
-  const buy = editor.querySelector('.quick-buy');
-  if (buy) buy.hidden = !count;
-  showTodoAssignment(editor, !state.returning && entries.some(entry => entry.category === TODO));
-  button.disabled = !count;
-  button.textContent = count ? `Add ${count} ${count === 1 ? 'item' : 'items'}` : 'Add items';
-}
-
-function addQuickItems(state) {
-  const trip = activeQuickTrip(state);
-  if (!trip) {
-    quickMessage('Open a trip before adding items.');
-    return;
-  }
-  const list = quickTripItems(state);
-  const seen = new Set(list.map(itemKey));
-  const needsBuying = editor.querySelector('[data-quick-buy]')?.checked;
-  const assignee = editor.querySelector('#todo-assignee:not(:disabled)')?.value;
-  let count = 0;
-  for (const draft of selectedQuickEntries(state)) {
-    const match = lookupPacking(draft.name, draft.category);
-    const category = draft.category in quickGroups(state) ? draft.category : (quickGroups(state).baby ? BAG : PARENT);
-    const heading = category === (draft.originalCategory ?? draft.category) ? draft.heading
-      : match?.category === category ? match.heading : '';
-    const entry = {
-      id: id(), name: draft.name.trim(), category, heading: packingHeading({ name: draft.name.trim(), category, heading }),
-      quantity: Math.max(1, Math.min(999, Number.parseInt(draft.quantity, 10) || 1)),
-      timing: draft.timing, note: '', packed: false, home: false, returnable: category !== TODO && draft.returnable,
-      ...(needsBuying ? { needsBuying: true } : {}),
-      ...(category === TODO && assignee ? { assignedTo: assignee } : {}),
-    };
-    if (seen.has(itemKey(entry))) continue;
-    seen.add(itemKey(entry));
-    if (state.returning) entry.returnOnly = true;
-    list.push(entry);
-    count++;
-  }
-  if (!count) {
-    quickMessage('Those items are already on this list.');
-    return;
-  }
-  if (!state.returning) refreshReturnItems(trip);
-  finish(`${count} ${count === 1 ? 'item' : 'items'} added.`);
-}
-
-function updateNotes(state, value) {
-  state.notes = value.slice(0, NOTE_LIMIT);
-  const field = editor.querySelector('[data-quick-notes]');
-  if (field) field.value = state.notes;
-  const review = editor.querySelector('[data-quick-action="review"]');
-  if (review) review.disabled = !state.notes.trim();
-}
-
-function addSpokenPacking(text) {
-  const state = quickAddState;
-  if (!editor.open || !editor.classList.contains('quick-add-dialog') || state?.tab !== 'notes' || state.review) return;
-  if (!text) {
-    quickMessage('Voice input is unavailable. Try the microphone on your keyboard or paste your note.');
-    editor.querySelector('[data-quick-notes]').focus();
-    return;
-  }
-  const spoken = packingDrafts(text, state.category, true)
-    .map(entry => entry.quantity > 1 ? `${entry.name} x${entry.quantity}` : entry.name).join('\n');
-  updateNotes(state, [state.notes.trim(), spoken].filter(Boolean).join('\n'));
-  quickMessage('Voice entries are ready to review.');
-}
-
-function speakPacking() {
-  if (device?.recognizePacking) {
-    device.recognizePacking();
-    return;
-  }
-  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Speech) {
-    addSpokenPacking('');
-    return;
-  }
-  const recognition = new Speech();
-  const state = quickAddState;
-  recognition.lang = 'en-ZA';
-  recognition.onresult = event => {
-    if (quickAddState === state) addSpokenPacking(Array.from(event.results, result => result[0].transcript).join(', '));
-  };
-  recognition.onerror = () => { if (quickAddState === state) addSpokenPacking(''); };
-  try {
-    recognition.start();
-    quickMessage('Listening…');
-  } catch {
-    addSpokenPacking('');
-  }
-}
-
 function receiveSharedPackingText(text) {
   if (typeof text !== 'string' || !text.trim()) return;
   const trip = currentTrip();
@@ -402,18 +267,7 @@ editor.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   const state = quickAddState;
-  const { quickAction, quickFilter, quickTab } = button.dataset;
-  if (quickTab) {
-    state.tab = quickTab;
-    renderQuickTab(state);
-    quickMessage('');
-  }
-  if (quickFilter) {
-    state.filter = quickFilter;
-    renderQuickTab(state);
-    editor.querySelector(`[data-quick-filter="${quickFilter}"]`).focus();
-  }
-  if (quickAction === 'close') editor.close();
+  const {quickAction}=button.dataset;
   if (quickAction === 'saved') {
     const trip = activeQuickTrip(state);
     if (!trip) return quickMessage('Reopen the trip to add items.');
@@ -439,75 +293,53 @@ editor.addEventListener('click', event => {
     } else useChecklist(trip, back, state.returning);
     return;
   }
-  if (quickAction === 'speak') speakPacking();
-  if (quickAction === 'add') addQuickItems(state);
-  if (quickAction === 'custom') {
-    const trip = activeQuickTrip(state);
-    if (!trip) return;
-    editor.close();
-    itemForm(trip, undefined, state.filter === 'all' ? BAG : state.filter);
+  const s=state,action=button.dataset.act;
+  if(action==='close')editor.close();
+  if(action==='back'||action==='custom'){
+    s.tab=action==='back'?'suggestions':'custom';drawPicker(s);
   }
-  if (quickAction === 'review') {
-    const items = packingDrafts(state.notes, state.category).filter(entry => !state.returning || entry.category !== TODO);
-    if (!items.length) {
-      quickMessage('Add an item name to review the list.');
-      return;
+  if(action==='save')savePicker(s);
+
+  if(action==='more'){
+    s.rows.push({name:''});drawLines(s);editor.querySelector('[data-lines] .pick-line:last-child input').focus();
+  }
+  if(button.hasAttribute('data-remove-line')){
+    s.rows.splice(+button.dataset.removeLine,1);if(!s.rows.length)s.rows.push({name:''});
+    drawLines(s);updatePicker(s);
+  }
+  if(button.hasAttribute('data-buy-index')){
+    const i=+button.dataset.buyIndex,active=button.getAttribute('aria-pressed')!=='true';
+    button.setAttribute('aria-pressed',String(active));
+    if(s.tab==='custom')s.rows[i].buy=active;
+    else {
+      if(active){s.buy.add(i);s.chosen.add(i);button.parentElement.querySelector('input').checked=true}
+      else s.buy.delete(i);
     }
-    state.review = items;
-    renderQuickTab(state);
-    editor.querySelector('[data-field="name"]').focus();
-    quickMessage('');
-  }
-  if (quickAction === 'revise') {
-    state.review = null;
-    renderQuickTab(state);
-    editor.querySelector('[data-quick-notes]').focus();
+    updatePicker(s);
   }
 });
-
-editor.addEventListener('input', event => {
-  if (!editor.classList.contains('quick-add-dialog')) return;
-  const field = event.target;
-  const state = quickAddState;
-  if (field.hasAttribute('data-quick-search')) {
-    state.search = field.value;
-    renderQuickSuggestions(state);
-  }
-  if (field.hasAttribute('data-quick-notes')) updateNotes(state, field.value);
-  if (field.hasAttribute('data-quick-pick')) {
-    const key = Number(field.dataset.quickPick);
-    if (field.checked) state.chosen.add(key);
-    else state.chosen.delete(key);
-    updateQuickCount(state);
-  }
-  if (field.dataset.field) {
-    const index = Number(field.closest('[data-review]').dataset.review);
-    state.review[index][field.dataset.field] = field.type === 'checkbox' ? field.checked : field.value;
-    updateQuickCount(state);
-  }
+editor.addEventListener('input',e=>{
+ const s=quickAddState,field=e.target;
+ if(!s||!field.closest('.pick-body'))return;
+ if(field.hasAttribute('data-heading-choice')){
+   s.heading=field.value;
+   const input=editor.querySelector('[data-new-heading]');
+   input.hidden=s.heading!=='__new';if(!input.hidden)input.focus();
+ }
+ if(field.hasAttribute('data-new-heading'))s.newHeading=field.value;
+ if(field.hasAttribute('data-line'))s.rows[+field.dataset.line].name=field.value;
+ if(field.hasAttribute('data-pick')){
+   const i=+field.dataset.pick;
+   if(field.checked)s.chosen.add(i);
+   else {s.chosen.delete(i);s.buy.delete(i);field.closest('.pick-line').querySelector('button')?.setAttribute('aria-pressed','false')}
+ }
+ quickMessage('');updatePicker(s);
 });
-
-editor.addEventListener('change', async event => {
-  if (!event.target.hasAttribute('data-quick-file')) return;
-  const state = quickAddState;
-  const [file] = event.target.files;
-  if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.txt') || file.size > NOTE_LIMIT * 4) {
-    quickMessage('Select a text (.txt) file with a packing list.');
-    return;
-  }
-  try {
-    const contents = await file.text();
-    if (quickAddState !== state || !editor.open || state.tab !== 'notes' || state.review) return;
-    if (contents.length > NOTE_LIMIT) {
-      quickMessage('This note is too long. Import it in smaller sections.');
-      return;
-    }
-    updateNotes(state, [state.notes.trim(), contents].filter(Boolean).join('\n'));
-    quickMessage('Text imported. Review the list before adding it.');
-  } catch {
-    if (quickAddState === state && editor.open) quickMessage('Couldn’t read the file. Try pasting the text instead.');
-  } finally {
-    event.target.value = '';
-  }
+editor.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&e.target.hasAttribute('data-line')){e.preventDefault();editor.querySelector('[data-act=more]').click()}
+});
+editor.addEventListener('paste',e=>{
+ if(!e.target.hasAttribute('data-line'))return;
+ const names=e.clipboardData.getData('text').split(/[\n,;]+/).map(v=>v.trim()).filter(Boolean);
+ if(names.length>1){e.preventDefault();insertLines(quickAddState,names,+e.target.dataset.line)}
 });
