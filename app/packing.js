@@ -449,7 +449,7 @@ function tripHome(){
  const user=cloud.user();
  data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).forEach(t=>{
  const items=t.items.filter(i=>i.category!==TODO && !(i.mealKey && i.needsBuying) && (t.withBaby!==false || i.category!==BAG || i.mealKey)), n=items.filter(i=>i.packed).length;
- const todo=t.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(t,i):null)).length;
+ const todo=typeof todoEntries==="function"?todoEntries(t).filter(row=>!row.done).length:t.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(t,i):null)).length;
  const included=!sharedKey || t.travellers?.includes(user);
  if (!included) return;
  const count=Array.isArray(t.travellers) && !t.guestAccess ? t.travellers.length + Object.keys(t.guests || {}).length : 0;
@@ -493,19 +493,15 @@ function render(focus) {
   const firstTrip = page === 'packing' && !trip;
   const pages = { trips: tripHome, daily: shoppingPage, packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage, account: accountPage, meals: () => mealsPage(trip) };
   const combined = page === 'todo' || page === 'tasks';
-  const switcher = combined && !trip?.guestAccess ? `<div class="pack-switch todo-switch" role="group" aria-label="To-do views">
-    <button data-page="todo" aria-pressed="${page==='todo'}">Trip to-dos</button>
-    <button data-page="tasks" aria-pressed="${page==='tasks'}">Tasks</button>
-  </div>` : '';
-  const body = switcher + pages[page]();
+  const body = combined && trip ? todoPage(trip) : pages[page]();
   const accountButton = `${home && membership && window.LittleLuggagePush ? '<button class="my-account" aria-label="Notifications" data-page="account" data-alerts><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 20q2 4 4 0M12 1v2"/></svg></button>':""}<button class="my-account" aria-label="Account settings" data-page="account"><span data-avatar>${avatar()}</span></button>`;
-  app.innerHTML = `<div class="layout ${page==="meals"?"luggage":""} ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
+  app.innerHTML = `<div class="layout ${combined?"todo-area":""} ${page==="meals"?"luggage":""} ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
     <aside class="sidebar"><button class="brand" data-page="trips" aria-label="Little Luggage home"><img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt=""><span class="brand-name">Little Luggage</span></button>
       <div class="phone-account">${accountButton}</div>
       <nav class="nav ${!home && showMeals ? 'with-meals':''}" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Family connected' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main><div class="wide-account">${accountButton}</div>${!home && trip && (page!=='meals' || !trip.mealGroups?.length) ? tripHeader(trip) : ''}${body}</main>
+    <main><div class="wide-account">${accountButton}</div>${!home && !combined && trip && (page!=='meals' || !trip.mealGroups?.length) ? tripHeader(trip) : ''}${body}</main>
   </div>`;
   const art = app.querySelector('.hero-photo');
   if (art) {
@@ -1524,7 +1520,7 @@ function bindCalendar(form) {
   const panel=document.createElement('div');
   panel.className='date-panel';
   panel.hidden=true;
-  start.closest('.columns').after(panel);
+  (start.closest('.columns') || end.closest('label')).after(panel);
   let field, month;
   function close(){
     panel.hidden=true;
@@ -1533,7 +1529,7 @@ function bindCalendar(form) {
   function show(el){
     close();
     field=el;
-    month=new Date((el.value || start.value || calendarDate())+'T12:00:00');
+    month=new Date(((el===end && start.value) || el.value || calendarDate())+'T12:00:00');
     month.setDate(1);
     panel.hidden=false;
     el.setAttribute('data-picking','');
@@ -1544,10 +1540,10 @@ function bindCalendar(form) {
     const first=(month.getDay()+6)%7;
     const days=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
     panel.innerHTML=`<div class="cal-head"><strong>${field===end?'Return date':'Departure date'}</strong><button type="button" data-close-cal>${field===end&&!end.required?'Skip':'Close'}</button></div>
-      <div class="cal-head"><button type="button" data-turn="-1" aria-label="Previous month">‹</button>
+      <div class="cal-head"><button type="button" data-turn="-1" ${field===end && calendarDate(month).slice(0,7)<=start.value.slice(0,7)?'disabled':''} aria-label="Previous month">‹</button>
       <strong aria-live="polite">${month.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</strong>
       <button type="button" data-turn="1" aria-label="Next month">›</button></div>
-      <div class="cal-grid">${['M','T','W','T','F','S','S'].map(d=>`<small>${d}</small>`).join('')}
+      <div class="cal-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<small>${d}</small>`).join('')}
       ${Array.from({length:days},(_,i)=>{
         const iso=shift(calendarDate(month),i);
         return `<button type="button" data-day="${iso}" aria-label="${formatDate(iso,{day:'numeric',month:'long',year:'numeric'})}" aria-pressed="${iso===field.value}" ${i===0?`style="grid-column:${first+1}"`:''} ${field===end&&iso<start.value?'disabled':''}>${i+1}</button>`;
@@ -1555,7 +1551,7 @@ function bindCalendar(form) {
   }
   panel.onclick=e=>{
     e.stopPropagation();const b=e.target.closest('button');
-    if(!b)return;
+    if(!b || b.disabled)return;
     if(b.dataset.turn){month.setMonth(month.getMonth()+Number(b.dataset.turn));draw();return}
     if(b.hasAttribute('data-close-cal')){if(field===end&&!end.required)end.value='';close();return}
     field.value=b.dataset.day;
@@ -1570,14 +1566,14 @@ function bindCalendar(form) {
   start.addEventListener('change',()=>{
     if(!start.value||start.value.slice(0,4)< '1000')return;
     if(end.value && end.value<start.value)end.value='';
-    if(form.elements.type.value==='travel')show(end);
+    if((form.elements.type?.value || currentTrip()?.type)==='travel')show(end);
     else close();
   });
   end.addEventListener('change',close);
   form.addEventListener('click',e=>{
     if(!panel.hidden&&!panel.contains(e.target)&&!e.target.closest('.date-panel,.columns'))close();
   });
-  form.elements.type.addEventListener('change',close);
+  form.elements.type?.addEventListener('change',close);
 }
 
 function tripFields(template) {
@@ -1674,6 +1670,7 @@ function datesForm(trip, startReturn = false) {
   }, { label: startReturn ? 'Open return list' : 'Save trip' });
   if (!startReturn) bindExtras(form, trip);
   dateLimits(form);
+  if (!startReturn) bindCalendar(form);
 }
 
 function refreshReturnItems(trip) {
@@ -1710,7 +1707,7 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
       <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${escapeHtml(item?.quantity ?? 1)}" required></label></div>
     <div class="heading-field"><label for="item-heading">Heading</label><select name="heading" id="item-heading" required></select></div>
     <label data-custom-heading hidden>New heading name<input name="customHeading" maxlength="60" placeholder="e.g. Swimming" disabled></label>
-    ${assigned ? `<p class="muted">${escapeHtml(assigneeLabel(assigned))}</p>` : returning ? '' : todoAssignmentField()}
+    ${assigned ? `<p class="muted">${escapeHtml(assigneeLabel(assigned))}</p>` : returning ? '' : todoAssignmentField(item?.todoOwner)}
     ${returning ? '' : `<input type="hidden" name="timing" value="${item?.timing ?? EARLY}">`}
     <label>Note <small>Optional</small><input name="note" maxlength="230" value="${escapeHtml(item?.note)}"></label>
     ${returning ? '' : `<label class="check"><input type="checkbox" name="needsBuying" ${item?.needsBuying ? 'checked' : ''}> Need to buy</label>`}
@@ -1754,7 +1751,9 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
     } else {
       entry.returnable = category !== TODO && values.has('returnable');
       const assignee = category === TODO && values.get('assignedTo');
-      if (assignee && !entry.assignedTo) Object.assign(entry, { assignedTo: assignee, packed: false });
+      if (assignee==='mine') entry.todoOwner=cloud.user() || 'device';
+      else if (category!==TODO || values.has('assignedTo')) delete entry.todoOwner;
+      if (assignee && assignee!=='mine' && !entry.assignedTo) Object.assign(entry, { assignedTo: assignee, packed: false });
       if (entry.needsBuying || values.has('needsBuying')) {
         entry.needsBuying = values.has('needsBuying');
         if (!entry.needsBuying) entry.bought = false;
@@ -1828,7 +1827,7 @@ function finish(message, focus) {
 }
 
 function combinedSelector(key) {
-  return ['todo','tasks'].includes(key) ? `.todo-switch [data-page="${key}"]` : `.nav [data-page="${key}"]`;
+  return `.nav [data-page="${key==='tasks'?'todo':key}"]`;
 }
 function selectPage(nextPage) {
   if(nextPage==='meals') mealCursor.group='';
@@ -1854,6 +1853,11 @@ app.addEventListener('click', event => {
   if (!button) return;
   const trip = currentTrip();
   const next = button.dataset;
+  if (next.todoFilter !== undefined) {
+    todoView.filter = next.todoFilter;
+    render(button.id);
+    return;
+  }
   if (next.page) {
     if(next.page==='guides') guide=currentTripGuide();
     selectPage(next.page);
@@ -1861,7 +1865,7 @@ app.addEventListener('click', event => {
     app.querySelector(combinedSelector(page))?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
     if (button.hasAttribute('data-alerts')) document.getElementById('alerts')?.scrollIntoView();
-    if (page === 'tasks') syncTasks();
+    if (page === 'tasks' || page === 'todo') syncTasks();
     if (page === 'family' && membership?.role === 'owner') familyPeople(true).catch(() => {});
   }
   if (next.baby && trip?.guestAccess) {
@@ -1914,9 +1918,9 @@ app.addEventListener('click', event => {
       });
     } else datesForm(trip);
   }
-  if (next.action === 'add') openQuickAdd(trip, next.category);
+  if (next.action === 'add') openQuickAdd(trip, next.category, '', next.category===TODO?'Before you leave':'');
   if (next.action === 'toggle-heading') {
-    const key = headingKey(trip, page !== 'todo' && mode === 'back', next.category, next.heading);
+    const key = headingKey(trip, page === 'packing' && mode === 'back', next.category, next.heading);
     const expanded = collapsedHeadings.delete(key);
     if (!expanded) collapsedHeadings.add(key);
     button.setAttribute('aria-expanded', String(expanded));
@@ -2026,7 +2030,7 @@ app.addEventListener('change', event => {
     return;
   }
   const trip = currentTrip();
-  const returning = page !== 'todo' && mode === 'back';
+  const returning = page === 'packing' && mode === 'back';
   const item = (returning ? trip.returning : trip.items).find(entry => entry.id === itemId);
   item[returning ? 'home' : 'packed'] = event.target.checked;
   if (!returning && item.sources)item.doneQuantity=item.packed?item.quantity:0;

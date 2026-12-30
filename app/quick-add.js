@@ -166,7 +166,7 @@ function quickTripItems(state){
 }
 function quickMessage(text){editor.querySelector('.quick-message').textContent=text}
 function buyButton(s,idx,active){
- return s.returning||s.category===TODO?'':`<button type="button" class="buy-chip" data-buy-index="${idx}" aria-pressed="${!!active}">${icon('basket')}Buy</button>`;
+ return s.returning?'':`<button type="button" class="buy-chip" data-buy-index="${idx}" aria-pressed="${!!active}">${icon('basket')}Buy</button>`;
 }
 function drawPicker(s){
  const custom=s.tab==='custom';
@@ -180,7 +180,7 @@ function drawPicker(s){
  });
  const suggestions=[...groups].map(([name,options],i)=>`<details class="pick-group" ${s.expanded.has(i)?'open':''}><summary>${icon('chevron')}${escapeHtml(name)}<small></small></summary>${options.join('')}</details>`).join('');
  editor.innerHTML=`<div class="quick-head"><div class="card-header">
- <div><small class="pick-caption">${categories[s.category]}</small><h2 id="dialog-title">${custom?'Add new item':'Suggested list'}</h2></div>
+ <div><small class="pick-caption">${categories[s.category]}</small><h2 id="dialog-title">${custom?(s.category===TODO?'Add to-do':'Add new item'):'Suggested list'}</h2></div>
  <button class="icon-button" data-act="close" aria-label="Close">×</button></div>
  ${custom?'<button class="text-button pick-back" data-act="back">‹ Suggested list</button>':`<button class="button primary pick-new" data-act="custom">${icon('plus')} Add new item</button>`}</div>
  <div class="quick-body pick-body">${custom?`<label class="quick-label">Heading<select data-heading-choice>
@@ -191,7 +191,7 @@ function drawPicker(s){
  <div data-lines></div><button class="button more-line" data-act="more">${icon('plus')} Add another item</button>`:
  `${suggestions}${trip&&checklistSources(trip,true).length?'<button class="text-button saved-link" data-quick-action="saved">Add from checklist</button>':''}`}</div>
  <footer class="quick-footer">${s.category===TODO?todoAssignmentField():''}<small class="quick-message" role="status"></small>
- <button class="button primary" data-act="save">Add to checklist</button></footer>`;
+ <button class="button primary" data-act="save">${s.category===TODO?'Add to list':'Add to checklist'}</button></footer>`;
  showTodoAssignment(editor,s.category===TODO);
  if(custom)drawLines(s);
  editor.querySelectorAll('.pick-group').forEach((g,i)=>g.ontoggle=()=>g.open?s.expanded.add(i):s.expanded.delete(i));
@@ -204,7 +204,7 @@ function updatePicker(s){
  const count=s.chosen.size+s.rows.filter(row=>row.name.trim()).length;
  const save=editor.querySelector('[data-act=save]');
  save.disabled=!count;
- save.textContent='Add to checklist'+(count?' ('+count+')':'');
+ save.textContent=(s.category===TODO?'Add to list':'Add to checklist')+(count?' ('+count+')':'');
  for(const group of editor.querySelectorAll('.pick-group')){
    const n=group.querySelectorAll('input:checked:enabled').length;
    group.querySelector('summary small').textContent=n?n+' selected':'';
@@ -238,9 +238,10 @@ function savePicker(s){
    if(seen.has(itemKey(item)))return quickMessage(item.name+' is already on the list. Remove the duplicate to continue.');
    seen.add(itemKey(item));
    entries.push({id:id(),category,name:item.name,heading:item.heading,quantity:item.quantity||1,packed:false,home:false,note:item.note||'',timing:item.timing,returnable:category!==TODO&&item.returnable!==false,
-   ...(s.returning?{returnOnly:true}:{}),...(item.buy?{needsBuying:true}:{}),...(assigned?{assignedTo:assigned}:{})});
+   ...(s.returning?{returnOnly:true}:{}),...(item.buy?{needsBuying:true}:{}),...(assigned==='mine'?{todoOwner:cloud.user()||'device'}:assigned?{assignedTo:assigned}:{})});
  }
  if(!entries.length)return;
+ if(category===TODO)todoView.filter='all';
  list.push(...entries);
  for(const item of entries)collapsedHeadings.delete(headingKey(trip,s.returning,category,item.heading));
  if(!s.returning)refreshReturnItems(trip);

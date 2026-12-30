@@ -1078,3 +1078,54 @@ dialog.portion-dialog{width:min(92%,420px);height:fit-content;max-height:90dvh;b
 .atlas.row-1 img{margin-top:-100%}
 .atlas.row-2 img{margin-top:-200%}
 .atlas.row-3 img{margin-top:-300%}
+
+/* Keep date cells within the sheet, including on narrow phones. */
+.date-panel .cal-grid{grid-template-columns:repeat(7,minmax(0,1fr));width:100%;align-items:center}
+.date-panel .cal-grid :is(button,small){min-width:0;width:100%;padding:0;margin:0;letter-spacing:0;text-align:center}
+.date-panel .cal-grid small{line-height:26px;font-size:clamp(10px,3vw,12px)}
+.date-panel .cal-grid button:disabled,.date-panel [data-turn]:disabled{background:#f1f0ed;color:#999994;opacity:1;cursor:default}
+.layout.todo-area{background:#faf6ee;color:#172e20;--moss:#39613c}
+.layout.todo-area main{padding:6px 12px calc(104px + env(safe-area-inset-bottom));max-width:660px;width:100%;min-width:0;margin:0 auto;align-self:start}
+#unified-todo button{display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:inherit;gap:6px;padding:0;min-width:0}
+#unified-todo svg{width:19px;height:19px;flex-shrink:0}
+.todo-banner{background:linear-gradient(105deg,#fff3cf,#ffefbc);border-radius:23px;display:flex;align-items:center;overflow:hidden;padding:5px 5px 5px 5%;min-height:130px}
+.todo-banner>div{flex:1;min-width:0;overflow-wrap:anywhere;padding-top:8px}
+.todo-banner img{width:39%;height:124px;object-fit:contain}
+.todo-banner h1{font:bold clamp(28px,8.4vw,40px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:0 0 5px}
+.todo-banner strong{display:block;font-size:clamp(15px,4.5vw,21px)}
+#unified-todo .todo-banner button{min-height:36px;font-size:clamp(12px,3.6vw,16px);font-weight:500}
+#unified-todo .todo-banner svg{width:16px;height:16px}
+.todo-count,.todo-filters,.todo-box summary,.todo-line,.todo-line label{display:flex;align-items:center}
+.todo-count{justify-content:space-between;font-size:19px;margin:15px 3px 12px}
+#unified-todo .todo-count button{background:#416337;color:white;padding:0 20px;min-height:40px;font-weight:700;border-radius:25px;box-shadow:0 3px 5px #36391625}
+.todo-filters{gap:5px;flex-wrap:wrap}
+#unified-todo .todo-filters button{background:#fffdf8;flex:auto;border:1px solid #d7d4c4;min-height:36px;border-radius:22px;font-weight:650;font-size:clamp(12px,3.4vw,15px);padding:0 6px;overflow-wrap:anywhere}
+#unified-todo .todo-filters button:nth-child(2){background:#e7efd9;border-color:#ccd9b9;color:#375727}
+#unified-todo .todo-filters button:nth-child(n+3):not(:last-child){background:#dff2ef;color:#185c58;border-color:#beded9}
+#unified-todo .todo-filters button[aria-pressed=true]{background:#284d31;color:white;border-color:#284d31}
+.todo-box{margin:15px 0;background:#fffdf9;box-shadow:0 3px 8px #463a2212;border:1px solid #dddccc;border-radius:20px;overflow:hidden}
+.todo-box summary{padding:0 15px;gap:10px;background:#e7eedb;min-height:51px;cursor:pointer;list-style:none}
+.todo-box summary::-webkit-details-marker{display:none}
+.todo-box summary strong{font:700 20px Georgia,serif;flex:1;overflow-wrap:anywhere}
+.todo-box summary svg:last-child{transform:rotate(90deg)}
+.todo-box[open] summary svg:last-child{transform:rotate(-90deg)}
+.todo-box p{padding:0 16px}
+.todo-line{margin:0 6px 0 14px;gap:6px;min-height:58px}
+.todo-line+.todo-line{border-top:1px solid #ede8dd}
+.todo-line label{flex:1;min-width:0;gap:11px;font-weight:550;font-size:15px;overflow-wrap:anywhere;margin:0;padding:9px 0;cursor:pointer}
+.todo-line input[type=checkbox]{margin:0;width:22px;height:22px;flex:none;accent-color:#39613c}
+.todo-line em{display:block;font-size:13px;color:#616659}
+.todo-line input:checked+span{text-decoration:line-through;color:#697462}
+.todo-tags{display:grid;justify-items:end;gap:3px;max-width:32%;padding:4px 0;min-width:0}
+.todo-tags small{display:flex;align-items:center;gap:3px;background:#f5f3eb;padding:4px 9px;border-radius:16px;font-weight:600;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.todo-tags .mine{background:#e6f0d9;color:#385425}
+.todo-tags .other{background:#dcf2ee;color:#155c58}
+.todo-tags .purchase{background:#fff0c4;color:#765210}
+#unified-todo .purchase svg{width:14px;height:14px}
+#unified-todo .todo-line button{width:36px;min-height:44px;color:#52634e}
+@media(max-width:359px){#unified-todo .todo-filters button{padding:0 3px;font-size:11.5px}.todo-line label{gap:7px;font-size:14px}.todo-line{margin-left:9px}.todo-banner img{width:34%}}
+.todo-line input[type=checkbox]{appearance:none;display:grid;place-items:center;background:white;border:1.6px solid #75846b;border-radius:6px}
+.todo-line input[type=checkbox]:checked{background:#39613c}
+.todo-line input[type=checkbox]:checked:after{content:"";width:10px;height:5px;border:solid white;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.todo-line input[type=checkbox]:disabled{opacity:.56}
+@media(forced-colors:active){.todo-line input[type=checkbox]{appearance:auto}}

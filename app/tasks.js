@@ -113,12 +113,11 @@ function refreshChecklistTaskRows() {
   }
 }
 
-function todoAssignmentField() {
-  if (currentTrip()?.guestAccess) return '';
-  if (!canManageTasks()) return '';
+function todoAssignmentField(owner) {
+  if (owner && !(owner==='device' && cloud.user()) && owner!==(cloud.user()||'device')) return '<p class="muted">'+escapeHtml(assigneeLabel(owner))+'</p>';
   return `<div class="todo-assignment" data-todo-assignment hidden>
     <label for="todo-assignee">Assign to</label>
-    <select name="assignedTo" id="todo-assignee" disabled><option value="">Unassigned</option></select>
+    <select name="assignedTo" id="todo-assignee" disabled><option value="">Unassigned</option><option value="mine" ${owner===(cloud.user()||'device')?'selected':''}>Me</option></select>
     <small class="muted" data-assignee-status role="status"></small></div>`;
 }
 
@@ -129,20 +128,21 @@ function showTodoAssignment(container, visible) {
   const select = field.querySelector('select');
   select.disabled = !visible || field.dataset.loaded !== 'ready';
   if (!visible || field.dataset.loaded) return;
+  field.dataset.loaded = 'ready';
+  select.disabled = false;
+  if (!canManageTasks() || currentTrip()?.guestAccess) return;
   const account = taskAccount();
   const status = field.querySelector('[data-assignee-status]');
-  field.dataset.loaded = 'loading';
+
   status.textContent = 'Loading family members…';
   familyPeople(true).then(family => {
     if (!field.isConnected || account !== taskAccount()) return;
     const people = family.filter(person => person.user_id !== cloud.user() && currentTrip()?.travellers?.includes(person.user_id));
     for (const person of people) select.add(new Option(familyPersonName(person), person.user_id));
-    field.dataset.loaded = people.length ? 'ready' : 'empty';
-    select.disabled = field.hidden || !people.length;
     status.textContent = people.length ? '' : 'Ask the organiser to add someone under Edit trip first.';
   }).catch(() => {
     if (!field.isConnected || account !== taskAccount()) return;
-    delete field.dataset.loaded;
+
     status.textContent = 'Connect to the internet to choose a family member.';
   });
 }
@@ -158,13 +158,13 @@ function syncTasks() {
     if (tasksRequest !== request || account !== taskAccount()) return;
     const previousIds = new Set(tripTasks.map(task => task.id));
     if (tasksLoaded && rows.some(task => task.assigned_to === cloud.user() && !task.completed && !previousIds.has(task.id))) {
-      notify('You have a new trip task. Open Tasks to see it.');
+      notify('You have a new trip task. Open To-do to see it.');
     }
     const changed = !tasksLoaded || tasksError || JSON.stringify(rows) !== JSON.stringify(tripTasks);
     tripTasks = rows;
     tasksLoaded = true;
     tasksError = '';
-    if (changed) refreshTaskView();
+    if (changed || focusLinkedTask) refreshTaskView();
     if (canManageTasks() && (changed || page === 'family' || page === 'tasks')) {
       familyPeople().catch(() => {});
     }
@@ -184,6 +184,10 @@ function taskCount() {
 }
 
 function refreshTaskView() {
+  if (document.querySelector('#unified-todo, .travel-home')) {
+    render(document.activeElement?.id);
+    return;
+  }
   refreshChecklistTaskRows();
   const badge = document.querySelector('#task-badge');
   const count = taskCount();
@@ -324,6 +328,7 @@ async function assignTasksForm(button) {
         if (account !== taskAccount()) throw new Error('Sign in again to assign tasks.');
         if (pending[common.trip_id] && !baseline.has(common.trip_id)) throw new Error('Wait for this trip to sync, then try again.');
         await cloud.assignTasks(batch);
+        todoView.filter='all';
         if (account !== taskAccount()) return;
         if (editor.contains(form) && editor.open) editor.close();
         notify(titles.length === 1 ? '1 task assigned.' : `${titles.length} tasks assigned.`);
@@ -368,4 +373,90 @@ async function completeTripTask(input) {
       if (document.activeElement === document.body) focusControl(input.id);
     }
   }
+}
+
+const todoView = { trip: null, filter: 'all' };
+
+// Checklist assignments also arrive from the task feed under the same id.
+function todoEntries(trip) {
+  const rows = [];
+  const seen = new Set();
+  for (const item of trip.items) {
+    if (item.category !== TODO) continue;
+    const task = item.assignedTo && checklistTaskItem(trip, item);
+    rows.push({ item, task, id:item.id, owner:item.assignedTo || (item.todoOwner==='device' && cloud.user()?null:item.todoOwner), done:todoDone(item, task) });
+    seen.add(item.id);
+  }
+  if (!trip.guestAccess && membership) {
+    for (const task of tripTasks) {
+      if (task.trip_id !== trip.id || seen.has(task.id)) continue;
+      if (task.assigned_to !== cloud.user() && !canManageTasks()) continue;
+      rows.push({ task, id:task.id, owner:task.assigned_to, done:taskDone(task) });
+    }
+  }
+  return rows;
+}
+
+function todoPage(trip) {
+  const rows = todoEntries(trip);
+  const me = cloud.user() || 'device';
+  const others = [...new Set(rows.map(r=>r.owner).filter(id=>id && id!==me))];
+  const filters = new Map([['all','All'], [me,'Mine'],
+    ...others.map((id,i)=>[id,checklistAssigneeName(id,i+1)]), ['none','Unassigned']]);
+  const target = focusLinkedTask && rows.find(row=>row.id===linkedTask);
+  const same = todoView.trip===trip.id && document.querySelector('#unified-todo');
+  if (!same || target || !filters.has(todoView.filter)) todoView.filter='all';
+  todoView.trip=trip.id;
+  const matches = (r,key)=>key==='all'||(r.owner||'none')===key;
+  const active = rows.filter(r=>matches(r,todoView.filter));
+  const pending = active.filter(r=>!r.done);
+  const done = active.filter(r=>r.done);
+  const chips = [...filters].map(([key,name],i)=>{
+    const count=rows.filter(r=>!r.done && matches(r,key)).length;
+    return `<button id="todo-filter-${i}" data-todo-filter="${escapeHtml(key)}" aria-pressed="${key===todoView.filter}">${escapeHtml(name)} (${count})</button>`;
+  }).join('');
+  function row({item, task, id, owner, done}) {
+    const name = escapeHtml(item?.name || task?.title || 'To-do');
+    const key = escapeHtml(id);
+    const remote = task || item?.assignedTo;
+    const disabled = remote ? !task || owner!==me || completingTasks.has(id) : owner && owner!==me;
+    const tag = owner ? `<small class="${owner===me?'mine':'other'}">${escapeHtml(filters.get(owner))}</small>` : '';
+    const buy = item?.needsBuying && !item.bought ? `<small class="purchase">${icon('basket')} To buy</small>` : '';
+    const due = !item && task.due_on ? `<small>Due ${formatDate(task.due_on)}</small>` : '';
+    return `<div class="todo-line" id="linked-task-${key}" tabindex="-1">
+      <label><input type="checkbox" id="item-${key}" ${remote?'data-task-complete':'data-item'}="${key}" ${done?'checked':''} ${disabled?'disabled':''}>
+      <span>${name}${item?.quantity>1?' × '+escapeHtml(item.quantity):''}${item?.note?`<em>${escapeHtml(item.note)}</em>`:''}</span></label>
+      ${tag||buy||due?`<div class="todo-tags">${tag}${buy}${due}</div>`:''}
+      ${item?`<button data-edit="${key}" aria-label="Edit ${name}">${icon('edit')}</button>`:''}</div>`;
+  }
+  const groups = new Map();
+  for (const entry of pending) {
+    const key = entry.item?.heading || 'Before you leave';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
+  }
+  function section(label,entries,completed=false) {
+    const key=(completed?'done:':'open:')+label;
+    const prior=same && [...same.querySelectorAll('details')].find(el=>el.dataset.group===key);
+    const open = entries.includes(target) || (prior ? prior.open : !completed);
+    const n=done.filter(r=>(r.item?.heading||'Before you leave')===label).length;
+    return `<details class="todo-box" data-group="${escapeHtml(key)}" ${open?'open':''}>
+      <summary>${completed?icon('check'):''}<strong>${escapeHtml(label)}${completed?' ('+entries.length+')':''}</strong>
+      ${completed?'':`<span>${n}/${n+entries.length}</span>`}${icon('chevron')}</summary>
+      ${entries.map(row).join('')||'<p>No completed to-dos yet.</p>'}</details>`;
+  }
+  return `<section id="unified-todo">
+    <header class="todo-banner"><div><h1>Trip to-dos</h1><strong>${escapeHtml(trip.name)}</strong>
+    <button data-action="dates" aria-label="Edit trip">${icon('calendar')} ${datesLabel(trip)} ${icon('edit')}</button></div>
+    <img src="todo-bear.png" alt=""></header>
+    <div class="todo-count"><strong aria-live="polite">${pending.length} task${pending.length===1?'':'s'} left</strong>
+      <button data-action="add" data-category="${TODO}">${icon('plus')} Add</button></div>
+    <div role="group" aria-label="Filter to-dos" class="todo-filters">${chips}</div>
+    ${tasksError?`<p role="status">${escapeHtml(tasksError)}</p>`:''}
+    ${linkedTask && tasksLoaded && !tripTasks.some(t=>t.id===linkedTask)?'<p role="status">This task is no longer available.</p>':''}
+    ${[...groups].map(([label,entries])=>section(label,entries)).join('')||'<p>No open to-dos here.</p>'}
+    ${section('Done',done,true)}
+    ${canManageTasks()&&!trip.guestAccess?'<button class="text-button" data-action="assign-tasks">Assign several tasks with a due date</button>':''}
+    ${membership && !trip.guestAccess ? window.LittleLuggagePush?.controls() || '' : ''}
+  </section>`;
 }
