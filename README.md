@@ -33,7 +33,9 @@ The script signs and verifies `dist/Little-Luggage.apk`. Keep the generated, ign
 
 ## Family sharing
 
-Each parent uses their own email address and password. The project owner signs up with their Supabase team email and opens the confirmation email. Then they create a family, enter their partner’s email, and share the one-time setup link from the Family screen. The link lets a new family member set their password and join within one hour.
+Each person uses their own verified email address and password. In Family, the owner can send a one-time invitation, optionally for one guest trip. Pending invitations can be copied, shared on WhatsApp, emailed again or cancelled. New invitations stay open until accepted or cancelled. Legacy links retain their original deadline. Email verification and password resets have separate expiry rules.
+
+Apply the pending-invites migration and deploy the family-invite function. Set the mailbox password in the Little Luggage project’s Edge Function secrets as `LL_INVITE_SMTP_PASSWORD`. The sender uses TLS on port 465. Never put credentials in the app or commit them. A failed mail attempt leaves the invitation available for sharing. Resends use the original link.
 
 Trips sync to Supabase after you create or join a family. If you used a local build first, choose **Copy trips from this device** when you’re ready to share those trips. Shared checklists refresh while the app is open, and offline edits are saved on the device and retried when you reconnect.
 

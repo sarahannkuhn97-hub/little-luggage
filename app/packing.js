@@ -115,12 +115,12 @@ const pendingInviteKey = 'little-luggage-pending-invite';
 let inviteCode = '';
 try {
   const saved = JSON.parse(localStorage.getItem(pendingInviteKey));
-  if (saved?.expires > Date.now() && /^[0-9a-f]{64}$/.test(saved.code)) inviteCode = saved.code;
+  if (saved && (!saved.expires || saved.expires>Date.now()) && /^[0-9a-f]{64}$/.test(saved.code)) inviteCode = saved.code;
   else localStorage.removeItem(pendingInviteKey);
   const incoming = openingLink.get('join');
   if (/^[0-9a-f]{64}$/.test(incoming ?? '')) {
     inviteCode = incoming;
-    if (saved?.code !== incoming) localStorage.setItem(pendingInviteKey, JSON.stringify({ code: incoming, expires: Date.now() + 3600000 }));
+    localStorage.setItem(pendingInviteKey, JSON.stringify({code:incoming}));
   }
 } catch {
   const incoming = openingLink.get('join');
@@ -132,7 +132,8 @@ if (openingLink.has('join') || openingLink.has('invite') || emailCallback || ema
   page = 'family';
   history.replaceState(null, '', location.pathname + location.search + '#family');
 }
-let inviteLink = '';
+if (inviteCode && !emailCallback && !linkedTrip && !linkedTask && !location.hash) page='family';
+let latestInvite=null;
 let accountMessage = emailLinkError ? 'This email link is invalid or has expired. Request a new one.' : '';
 let passwordView = '';
 let setRecoveredPassword;
@@ -318,7 +319,7 @@ function leaveShared() {
   }
   membership = null;
   resetTasks();
-  inviteLink = '';
+  latestInvite=null;
   mode = 'out';
 }
 
@@ -503,6 +504,7 @@ function render(focus) {
   loadProfile();
   if (page === 'account') showAccountEmail();
   if (page === 'family') {
+    showInvitations();
     if (app.querySelector('[data-family-people]')) {
       familyPeople().then(() => renderFamilyPeople()).catch(() => renderFamilyPeople('Couldn’t load family members. Try again when connected.'));
     }
@@ -913,6 +915,90 @@ function passwordForm() {
   form.addEventListener('input', () => { form.querySelector('[role=status]').hidden = true; });
 }
 
+function invitationMessage(code) {
+  const link = cloud.landing + '#join=' + code;
+  const text = 'Join my family on Little Luggage! Use the email address I invited. ' + link;
+  return {link, whatsapp:'https://wa.me/?text='+encodeURIComponent(text)};
+}
+
+function invitationCard(invite) {
+  const {email, code, trip, access} = invite;
+  if (!/^[0-9a-f]{64}$/.test(code)) return '';
+  const {link,whatsapp} = invitationMessage(code);
+  const holiday = data.trips.find(t=>t.id===trip);
+  const scope = trip ? [holiday?.name || 'Selected trip', {food:'Food shopping',all:'All shopping',none:'No shopping'}[access?.shopping],
+    access?.meals?'Edit meals':'No meals'].join(' · ') : 'Family only · no trips';
+  return `<article class="waiting-invite" data-invite-code="${code}">
+    <strong>${escapeHtml(email)}</strong><small>${escapeHtml(scope)}${invite.tasks?' · Task manager':''}</small>
+    <div class="account-actions">
+      <button class="button primary" data-action="copy-invite">Copy link</button>
+      <a class="button" href="${whatsapp}" rel="noreferrer noopener" target="_blank">WhatsApp</a>
+    </div>
+    <input class="invite-fallback" readonly aria-label="Invite link" hidden value="${escapeHtml(link)}">
+    <div class="account-actions">
+      <button class="text-button" data-action="send-invite">Resend email</button>
+      <button class="text-button" data-action="cancel-invite">Cancel invite</button>
+    </div></article>`;
+}
+
+function showInvitations() {
+  const node=app.querySelector('[data-invitations]');
+  if (!node || membership?.role!=='owner') return;
+  const account=cloud.user();
+  const paint = entries => {
+    node.innerHTML=entries.length ? `<h3>Pending invitations</h3>
+      <small>Only the invited email can join. The link works until accepted or cancelled.</small>
+      ${entries.map(invitationCard).join('')}` : '';
+  };
+  if (latestInvite?.owner===account) paint([latestInvite]);
+  cloud.invitations().then(entries=>{
+    if (!node.isConnected || account!==cloud.user()) return;
+    latestInvite=null;
+    paint(entries);
+  }).catch(()=>{
+    if (node.isConnected) node.insertAdjacentHTML('beforeend','<p>Reconnect to check pending invitations.</p>');
+  });
+}
+
+async function emailInvitation(code) {
+  try {
+    const result=await cloud.sendInvitation(code);
+    if (!result?.sent) throw new Error('Delivery unconfirmed.');
+    return 'Invitation sent. You can also share the same link below.';
+  } catch (e) {
+    return e.status===503 ? 'Email delivery needs setup. Your link is ready to share.'
+      : 'Email delivery couldn’t be confirmed. Share the link or retry in a minute.';
+  }
+}
+
+async function copyInvitation(button,code) {
+  const {link}=invitationMessage(code);
+  try {
+    await navigator.clipboard.writeText(link);
+    notify('Invite link copied.');
+  } catch {
+    const field=button.closest('[data-invite-code]').querySelector('input');
+    field.hidden=false;
+    field.focus();
+    field.select();
+    notify('Press and hold the link to copy it.');
+  }
+}
+
+function cancelInvitation(code,card) {
+  const user=cloud.user();
+  const form=openForm('Cancel invitation?',`<p>Both the email and WhatsApp link for <b>${escapeHtml(card.querySelector('strong').textContent)}</b> will stop working.</p>`,()=>{
+    editor.close();
+    if (user!==cloud.user()) return;
+    accountAction(async()=>{
+      const cancelled=await cloud.cancelInvitation(code);
+      latestInvite=null;
+      accountMessage=cancelled?'Invitation cancelled.':'That invitation is no longer pending.';
+    });
+  },{label:'Cancel invitation'});
+  form.querySelector('[data-close]').textContent='Keep invitation';
+}
+
 function familyPage() {
   const email = '<label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>';
   let body, sharing = '';
@@ -946,23 +1032,22 @@ function familyPage() {
   } else if (!membership) {
     body = `<h2>${inviteCode ? 'Join your family' : 'Set up family sharing'}</h2>
       <p class="muted">${inviteCode ? 'Accept the invitation to share trips and checklists.' : 'Create a family or enter the code from a family invitation.'}</p>
-      ${inviteCode ? '<button class="button primary list-foot" data-action="join">Accept invite</button>'
+      ${inviteCode ? '<button class="button primary list-foot" data-action="join">Accept invite</button><button class="text-button" data-action="dismiss-invite">Dismiss invitation</button>'
         : '<button class="button primary list-foot" data-action="create-family">Create family</button>'}
-      <form class="list-foot" data-account="join"><label>Invite code<input name="code" maxlength="64" required value="${escapeHtml(inviteCode)}"></label><button class="button" type="submit">Join with code</button></form>`;
+      <form class="list-foot" data-account="join"><label>Invite code or link<input name="code" maxlength="260" required value="${escapeHtml(inviteCode)}"></label><button class="button" type="submit">Join with code</button></form>`;
   } else {
     const canImport = load().trips.some(trip => !trip.sample && !data.trips.some(shared => shared.id === trip.id));
     body = `<h2>Family members</h2>
       <div class="family-person"><span data-avatar>${avatar()}</span><div><strong>You</strong><small>${membership.role === 'owner'?'Owner':'Member'}</small></div></div>
       ${canManageTasks() ? '<div data-family-people><p class="muted">Loading family members…</p></div>' : '<p class="muted">The family owner manages invitations and permissions.</p>'}
-      ${membership.role === 'owner' ? `<details class="invite-panel" ${accountMessage && !inviteLink ? 'open':''}><summary>${icon('plus')} Invite a family member</summary>
+      ${membership.role === 'owner' ? `<details class="invite-panel" ${accountMessage && !latestInvite && !accountMessage.startsWith('Invitation') ? 'open':''}><summary>${icon('plus')} Invite a family member</summary>
         <form class="list-foot" data-account="invite">${email}
         <label>Name <small>Optional</small><input name="memberName" maxlength="50" placeholder="e.g. Darren"></label>
         ${inviteTripField()}
         ${familyTaskPermissionField()}
-        <button class="button" type="submit">Create invite</button></form></details>` : ''}
-      ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your family member. It’s valid for one hour and works after they confirm their email.</p>
-        <button class="button primary list-foot" data-action="share-invite">Share invite</button>
-        <label class="invite-copy">Invite link<input readonly value="${escapeHtml(inviteLink)}" aria-label="Invite link"></label></div>` : ''}
+        <button class="button" type="submit">Send invitation</button></form></details>` : ''}
+      ${membership.role==='owner' && accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
+      ${membership.role==='owner'?'<div data-invitations></div>':''}
       `;
     sharing = `<section class="card"><h2>Sharing trips</h2>
       <p class="list-foot">Only selected travellers see a trip. Use the pencil beside a trip’s name to choose who’s going.</p>
@@ -970,9 +1055,10 @@ function familyPage() {
       </section>`;
   }
   return `<h1 class="page-title">${page==='account'?'My account':'Family'}</h1><div class="stack subpage"><section class="card">
+    ${inviteCode && !cloud.user()?'<button class="text-button" data-action="dismiss-invite">Dismiss invitation</button>':''}
     ${body}
-    ${accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
-  </section>${sharing}${page==='account'?installCard():''}</div>`;
+    ${!body.includes('data-invitations') && accountMessage ? `<p class="list-foot" role="status">${escapeHtml(accountMessage)}</p>` : ''}
+  </section>${sharing}${page==='account'||inviteCode?installCard():''}</div>`;
 }
 
 function familyTaskPermissionField(enabled = false) {
@@ -1019,13 +1105,17 @@ function editFamilyPerson(personId) {
 }
 
 function normalizeInvite(value) {
-  const code = value.trim().toLowerCase();
+  const code = value.trim().toLowerCase().split('#join=').pop();
   if (!/^[0-9a-f]{64}$/.test(code)) throw new Error('Enter the invite code or open your family’s invite link.');
   return code;
 }
 
 async function joinFamily(code) {
-  await cloud.join(normalizeInvite(code));
+  try { await cloud.join(normalizeInvite(code)); }
+  catch(error) {
+    if (error.message.includes('invite expired')) throw new Error('This invitation was used or cancelled, or you’re signed in with a different address. Check the email you were invited with.');
+    throw error;
+  }
   inviteCode = '';
   try { localStorage.removeItem(pendingInviteKey); } catch {}
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -1104,9 +1194,16 @@ app.addEventListener('submit', event => {
       }
       case 'invite': {
         const trip = values.get('guestTrip');
-        const code = await cloud.invite(accountEmail(values.get('email')), values.get('memberName').trim(), values.has('taskAccess'),
-          trip ? {trip,...guestSettings(values,'invite')} : null);
-        inviteLink = cloud.landing + '#' + new URLSearchParams({ join: code });
+        const email=accountEmail(values.get('email'));
+        const name=values.get('memberName').trim();
+        const tasks=values.has('taskAccess');
+        const access=trip ? guestSettings(values,'invite') : null;
+        const owner=cloud.user();
+        if (event.submitter) event.submitter.textContent='Sending…';
+        const code=await cloud.invite(email,name,tasks,trip?{trip,...access}:null);
+        if (owner!==cloud.user()) return;
+        latestInvite={owner,email,name,code,trip,access,tasks};
+        accountMessage=await emailInvitation(code);
         break;
       }
       case 'join':
@@ -1742,14 +1839,21 @@ app.addEventListener('click', event => {
     accountMessage = '';
     render();
   }
-  if (next.action === 'share-invite') {
-    const text = 'Join my family on Little Luggage';
-    if (device) device.shareInvite(inviteLink);
-    else if (navigator.share) navigator.share({ title: text, url: inviteLink }).catch(() => {});
-    else accountAction(async () => {
-      await navigator.clipboard.writeText(inviteLink);
-      accountMessage = 'Invite link copied.';
-    }, button);
+  const card=button.closest('[data-invite-code]');
+  if (card) {
+    const code=card.dataset.inviteCode;
+    if (next.action==='copy-invite') copyInvitation(button,code);
+    if (next.action==='cancel-invite') cancelInvitation(code,card);
+    if (next.action==='send-invite') accountAction(async()=>{
+      accountMessage=await emailInvitation(code);
+    },button);
+    return;
+  }
+  if (next.action==='dismiss-invite') {
+    inviteCode='';
+    try { localStorage.removeItem(pendingInviteKey); } catch {}
+    accountMessage='';
+    render();
   }
   if (next.action === 'import-trips') {
     for (const local of load().trips) {
@@ -1895,6 +1999,15 @@ function syncFamily() {
   syncShared();
   syncTasks();
 }
+window.addEventListener('hashchange',()=>{
+  const code=new URLSearchParams(location.hash.slice(1)).get('join');
+  if (!/^[a-f0-9]{64}$/.test(code || '')) return;
+  inviteCode=code;
+  try { localStorage.setItem(pendingInviteKey,JSON.stringify({code})); } catch {}
+  history.replaceState(null,'',location.pathname+location.search+'#family');
+  selectPage('family');
+  render();
+});
 window.addEventListener('online', syncFamily);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) syncFamily();

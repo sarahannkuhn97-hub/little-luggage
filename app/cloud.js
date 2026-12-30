@@ -152,14 +152,13 @@ const cloud = (() => {
     },
     membership: async () => (await api('/rest/v1/ll_members?select=family_id,role,task_access&limit=1'))[0] ?? null,
     create: () => rpc('ll_create_family', {}),
-    async invite(email, name, allowTasks, guest) {
-      const code = await rpc('ll_invite_email', { invite_email: email });
-      if (name || allowTasks) {
-        await rpc('ll_set_invite_options', { invite_code: code, member_name: name, allow_tasks: allowTasks });
-      }
-      if (guest) await rpc('ll_link_guest', { invite_code:code, ...guest });
-      return code;
-    },
+    invite: (email, name, allowTasks, guest) => rpc('ll_create_invitation', {
+      invite_email:email, member_name:name, allow_tasks:allowTasks,
+      trip:guest?.trip ?? null, shopping:guest?.shopping ?? null, meals:guest?.meals ?? null,
+    }),
+    invitations: () => rpc('ll_pending_invitations', {}),
+    cancelInvitation: code => rpc('ll_cancel_invitation', {invite_code:code}),
+    sendInvitation: code => api('/functions/v1/family-invite', { method:'POST',body:{code} }),
     join: code => rpc('ll_join', { invite_code: code }),
     async trips(family) {
       const [full, guests] = await Promise.all([
