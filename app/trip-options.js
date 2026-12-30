@@ -44,13 +44,7 @@ function babyChoice(included=true){
  return `<fieldset class="baby-choice"><legend>Are you packing for a baby?</legend><div>${['Yes','No'].map(a=>`<label><input type="radio" name="withBaby" value="${a}" ${included===(a==='Yes')?'checked':''}><span>${a}</span></label>`).join('')}</div></fieldset>`;
 }
 function tripExtras(trip = {}) {
-  const choices = Object.entries(tripPictures);
-  if (tripPicture(trip.cover).startsWith('data:image/jpeg')) choices.push(['Photo', trip.cover]);
   return `${trip.id?babyChoice(trip.withBaby!==false):''}
-<details class="cover-choice"><summary><img data-thumbnail src="${tripPicture(trip.cover)}" alt=""><strong>Trip picture</strong><span>Change</span>${icon('chevron')}</summary>
-    <div class="cover-grid">${choices.map(([label, src]) => `<button type="button" data-cover="${label}" aria-pressed="${tripPicture(trip.cover) === src}"><img src="${src}" alt="">${label}</button>`).join('')}
-    <label class="pick-photo">${icon('plus')} Photo<input type="file" accept="image/*" aria-label="Choose your own photo"></label></div>
-    <small role="status" data-photo-status></small></details>
     ${mealOptions(trip)}
     <fieldset class="trip-extra"><legend>Who’s going?</legend>
     <div data-people></div><small>${membership ? 'Only the organiser and selected travellers can see this trip. Guests use their own packing, to-dos and shopping. Full access shares all trip lists.' : 'Saved on this device. Set up Family from Home to choose other travellers and sync trips.'}</small></fieldset>`;
@@ -78,40 +72,8 @@ async function thumbnail(file, width = 360, height = 324) {
 
 function bindExtras(form, trip = {}) {
   bindMealOptions(form);
-  const grid = form.querySelector('.cover-grid');
-  const file = grid.querySelector('input');
-  const status = form.querySelector('[data-photo-status]');
-  const submit = form.querySelector('[type=submit]');
   const key = sharedKey;
   const user = cloud.user();
-  let cover = trip.cover || 'Suitcase';
-  function choose(button) {
-    for (const other of grid.querySelectorAll('button')) other.setAttribute('aria-pressed', String(button === other));
-    cover = button.dataset.cover === 'Photo' ? button.querySelector('img').src : button.dataset.cover;
-    form.querySelector('[data-thumbnail]').src=tripPicture(cover); grid.closest('details').open=false; status.textContent = '';
-  }
-  grid.onclick = event => {
-    const button = event.target.closest('button');
-    if (button) choose(button);
-  };
-  file.onchange = async () => {
-    if (!file.files.length) return;
-    submit.disabled = file.disabled = true;
-    status.textContent = 'Preparing photo…';
-    try {
-      const src = await thumbnail(file.files[0]);
-      let photo = grid.querySelector('[data-cover="Photo"]');
-      if (!photo) {
-        photo = grid.firstElementChild.cloneNode(true);
-        photo.dataset.cover = 'Photo';
-        photo.lastChild.textContent = 'My photo';
-        grid.insertBefore(photo, file.parentElement);
-      }
-      photo.querySelector('img').src = src;
-      choose(photo);
-    } catch { status.textContent = 'Couldn’t read this photo. Try a JPEG or PNG.'; }
-    finally { file.value = ''; submit.disabled = file.disabled = false; }
-  };
 
   const roster = form.querySelector('[data-people]');
   let ready = false;
@@ -140,11 +102,11 @@ function bindExtras(form, trip = {}) {
   } else roster.textContent = membership ? 'Just you. A family manager can enable family selection by giving you task access.' : 'You';
 
   form.readExtras = values => {
-    if (file.disabled || key !== sharedKey || user !== cloud.user()) {
-      status.textContent = 'Please reopen the trip form after your account finishes loading.';
+    if (key !== sharedKey || user !== cloud.user()) {
+      notify('Please reopen the trip form after your account finishes loading.');
       return null;
     }
-    const extras = { cover, withBaby:values.get('withBaby')==='Yes', mealGroups: values.getAll('mealGroup') };
+    const extras = { withBaby:values.get('withBaby')==='Yes', mealGroups: values.getAll('mealGroup') };
     if (key && !trip.id) Object.assign(extras, { organiser:user, travellers:[user] });
     if (ready && canManageTasks()) {
       extras.organiser = trip.organiser || user;

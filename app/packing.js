@@ -422,6 +422,22 @@ function datesLabel(t){
  const first=t.departure.slice(0,7)===end.slice(0,7)?Number(t.departure.slice(-2)):formatDate(t.departure,t.departure.slice(0,4)===end.slice(0,4)?undefined:opts);
  return first+' – '+formatDate(end,opts);
 }
+function travelCard(t,ended,count,packed,total,todo){
+ const when=datesLabel(t).replace(/\b0(\d)\b/g,'$1');
+ return `<button class="travel-card ${ended?'finished':'upcoming'}" data-trip="${escapeHtml(t.id)}">
+ ${ended?'<span class="trip-tick">'+icon('check')+'</span>':''}
+ <span class="travel-info">
+ ${ended?'':'<span class="trip-tag">'+icon('calendar')+'Upcoming</span>'}
+ <strong>${escapeHtml(t.name)}</strong>
+ <span class="travel-meta"><span>${icon('calendar')}${when}</span>
+ <span>${icon('people')}${count?count+(count===1?' traveller':' travellers'):'Just you'}</span></span>
+ <span class="travel-bar"><i style="width:${100*packed/(total||1)}%"></i></span>
+ <span>${packed} of ${total} packed &nbsp;·&nbsp; ${todo} to-do</span></span>
+ <span class="trip-arrow">${icon('chevron')}</span></button>`;
+}
+app.addEventListener('toggle',event=>{
+ if(event.target.matches?.('.trip-history'))localStorage.setItem('tripHistoryOpen',String(event.target.open));
+},true);
 let homeDay;
 function tripHome(){
  homeDay = calendarDate();
@@ -435,25 +451,20 @@ function tripHome(){
  const count=Array.isArray(t.travellers) && !t.guestAccess ? t.travellers.length + Object.keys(t.guests || {}).length : 0;
  const ended = (t.returnDate || t.departure) < homeDay;
  const cards = ended ? completed : mine;
- cards.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
- <img src="${tripPicture(t.cover)}" alt="">
- <span class="dest-info"><strong>${escapeHtml(t.name)}</strong><span>${datesLabel(t)}</span>
- ${count ? `<span class="traveller-count">${icon('people')} ${count} ${count===1?'traveller':'travellers'}</span>` : ''}
- <span class="meter"><i style="width:${100*n/(items.length||1)}%"></i></span>
- <span class="stats">${n} of ${items.length} packed · ${todo} to do</span></span>${icon('chevron')}</button>`);
+ cards.push(travelCard(t,ended,count,n,items.length,todo));
  });
- return `<div class="home-title"><h1>Your trips</h1><button class="button primary" data-action="new">${icon('plus')} New trip</button></div>
- ${mine.join('')||'<p class="empty">No upcoming trips. Tap New trip to start planning.</p>'}
- ${completed.length ? `<details class="past-trips" ${app.querySelector('.past-trips[open]')?'open':''}><summary>Completed trips (${completed.length})</summary>${completed.reverse().join('')}</details>` : ''}`;
+ const expanded=app.querySelector('.trip-history')?.open ?? (localStorage.getItem('tripHistoryOpen')!=='false');
+ return `<section class="travel-home"><header class="travel-hero"><h1>Your Trips</h1><button data-action="new">${icon('plus')} New Trip</button></header>
+ <div class="travel-feed">${mine.join('')||'<p class="empty">No upcoming trips. Tap New Trip to start planning.</p>'}
+ ${completed.length ? `<details class="trip-history" ${expanded?'open':''}><summary>Completed trips (${completed.length}) ${icon('chevron')}</summary>${completed.reverse().join('')}</details>` : ''}</div></section>`;
 }
 function tripHeader(t){
  if(page==='packing')return `<header class="journal">
- <div class="book-nav"><button data-page="trips">${icon('chevron')}All trips</button><strong>Little Luggage</strong><button data-action="dates" aria-label="Edit trip">•••</button></div>
- <div class="book-title"><div><h1>${escapeHtml(t.name)}</h1><span>${icon('calendar')}${datesLabel(t).replace(/\b0(\d)\b/g,'$1')}</span></div>
- ${!t.cover||t.cover==='Suitcase'?'<div class="case-art" aria-hidden="true"></div>':`<img class="cover-art" alt="" src="${tripPicture(t.cover)}">`}</div></header>`;
+ <div class="book-title"><div><h1>${escapeHtml(t.name)}</h1><button class="trip-dates" aria-label="Edit trip, ${datesLabel(t)}" data-action="dates" title="Edit trip">${icon('calendar')}${datesLabel(t).replace(/\b0(\d)\b/g,'$1')} ${icon('edit')}</button></div>
+ <div class="case-art" aria-hidden="true"></div></div></header>`;
  return `<header class="trip-bar">
- ${page==='meals'?mealBanner(t.cover):''}
- <img class="trip-thumb" alt="" src="${tripPicture(t.cover)}">
+ ${page==='meals'?mealBanner():''}
+
  <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>
  <button class="icon-button edit-trip" data-action="dates" aria-label="Edit trip" title="Edit trip">${icon('edit')}</button></header>`;
 }
@@ -469,7 +480,7 @@ function render(focus) {
   const trip = currentTrip();
   const showMeals = trip?.mealGroups?.length || page === 'meals';
   const sections = home ? [
-    ['trips','Home','home'], ['daily','Daily shop','basket'], ['guides','Guides','book'], ['family','Family','people'],
+    ['trips','Home','home'], ['daily','Daily Shop','basket'], ['guides','Guides','book'], ['family','Family','people'],
   ] : [
     ['trips','Home','home'], ['packing','Packing','bag'], ['todo','To-do','todo'], ['shopping','Shopping','basket'],
     ...(showMeals ? [['meals','Meals','meals']] : []),
@@ -485,9 +496,9 @@ function render(focus) {
     <button data-page="tasks" aria-pressed="${page==='tasks'}">Tasks</button>
   </div>` : '';
   const body = switcher + pages[page]();
-  const accountButton = `<button class="my-account" data-page="account"><span data-avatar>${avatar()}</span>My account</button>`;
+  const accountButton = `${home && membership && window.LittleLuggagePush ? '<button class="my-account" aria-label="Notifications" data-page="account" data-alerts><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 20q2 4 4 0M12 1v2"/></svg></button>':""}<button class="my-account" aria-label="Account settings" data-page="account"><span data-avatar>${avatar()}</span></button>`;
   app.innerHTML = `<div class="layout ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
-    <aside class="sidebar"><div class="brand">${pwa ? '<img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt="">' : `<div class="brand-mark">${icon('bag')}</div>`}<div><div class="brand-name">Little Luggage</div><small>Baby &amp; family packing</small></div></div>
+    <aside class="sidebar"><button class="brand" data-page="trips" aria-label="Little Luggage home"><img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt=""><span class="brand-name">Little Luggage</span></button>
       <div class="phone-account">${accountButton}</div>
       <nav class="nav ${!home && showMeals ? 'with-meals':''}" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Family connected' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
@@ -892,7 +903,7 @@ function accountPage() {
       ${membership ? `<p class="muted">${canManageTasks() ? 'You can assign tasks on shared trips.' : 'You can complete tasks assigned to you.'}</p>` : ''}
       <button class="button list-foot" data-page="family">${icon('people')} Open Family</button>
     </section>
-    ${membership ? `<section class="card"><h2>Notifications</h2>${window.LittleLuggagePush?.controls() || '<p>Notifications aren’t available on this device.</p>'}</section>` : ''}
+    ${membership ? `<section id="alerts" class="card"><h2>Notifications</h2>${window.LittleLuggagePush?.controls() || '<p>Notifications aren’t available on this device.</p>'}</section>` : ''}
     ${installCard()}</div>`;
 }
 
@@ -1845,6 +1856,7 @@ app.addEventListener('click', event => {
     render();
     app.querySelector(combinedSelector(page))?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    if (button.hasAttribute('data-alerts')) document.getElementById('alerts')?.scrollIntoView();
     if (page === 'tasks') syncTasks();
     if (page === 'family' && membership?.role === 'owner') familyPeople(true).catch(() => {});
   }

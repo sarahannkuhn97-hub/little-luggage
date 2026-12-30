@@ -9,7 +9,7 @@ const webFiles = [
   'manifest.webmanifest', 'install.js', 'push.js', 'service-worker.js',
   'icons/boy-and-suitcase-oat-192.png', 'icons/boy-and-suitcase-oat-512.png', 'icons/boy-and-suitcase-oat-maskable-512.png',
 ];
-const appFiles = ['index.html', 'style.css', 'loading.js', 'suitcase-friends.jpg', 'cloud.js', 'guides.js', 'tasks.js', 'trip-options.js', 'meals.js', 'packing.js', 'quick-add.js', 'suitcase.webp', 'bags.png', 'concept.png'];
+const appFiles = ['index.html', 'style.css', 'loading.js', 'suitcase-friends.jpg', 'cloud.js', 'guides.js', 'tasks.js', 'trip-options.js', 'meals.js', 'packing.js', 'quick-add.js', 'suitcase.webp', 'bags.png', 'concept.png', 'coast.png'];
 const files = new Map(await Promise.all(
   [...appFiles.map(file => ['app', file]), ...webFiles.map(file => ['web', file])]
     .map(async ([folder, file]) => [file, await readFile(join(root, folder, file))]),
@@ -48,7 +48,7 @@ for (const [file, data] of files) {
   const path = versioned ? `assets/${file.slice(0, -extension.length)}.${version}${extension}` : file;
   if (versioned) html = html.replaceAll(`="${file}"`, `="${path}"`);
   cacheFiles.push(path);
-  await emit('app/' + path, file === 'style.css' ? data.toString().replace(/url\((bags|concept)\.png\)/g, 'url(../$1.png)') : data);
+  await emit('app/' + path, file === 'style.css' ? data.toString().replace(/url\((bags|concept|coast)\.png\)/g, 'url(../$1.png)') : data);
 }
 await emit('app/index.html', html);
 await emit('app/' + shell, html);

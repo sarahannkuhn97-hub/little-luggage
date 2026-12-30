@@ -7,9 +7,9 @@ const pack=js('packing');
 let n=0;
 const ctx={document:{addEventListener(){}},id:()=>String(++n),BAG:'baby',PARENT:'parent',DAY:'day',
   icon:()=>'',escapeHtml:String,tripPicture:()=>'',datesLabel:()=>'',sharedKey:null,cloud:{user:()=>null},
-  app:{querySelector:()=>null}};
+  localStorage:{getItem:()=>null},app:{addEventListener(){},querySelector:()=>null}};
 vm.runInNewContext(pack.slice(pack.indexOf('function calendarDate'),pack.indexOf('function itemFromGuide'))+
-  pack.slice(pack.indexOf('let homeDay'),pack.indexOf('function tripHeader'))+
+  pack.slice(pack.indexOf('function travelCard'),pack.indexOf('function tripHeader'))+
   js('meals')+js('cloud').slice(js('cloud').indexOf('function mergeTrip')),ctx);
 const today=ctx.calendarDate();
 ctx.data={trips:[{name:'Past',departure:ctx.shift(today,-1),items:[]},
@@ -17,7 +17,7 @@ ctx.data={trips:[{name:'Past',departure:ctx.shift(today,-1),items:[]},
   {name:'Upcoming',departure:ctx.shift(today,1),items:[]}]};
 const [upcoming,past]=ctx.tripHome().split('<details');
 assert.match(upcoming,/Current/);
-assert.match(upcoming,/Upcoming/);
+assert.match(upcoming,/<strong>Upcoming</);
 assert.doesNotMatch(upcoming,/Past|Daily shop/);
 assert.match(past,/Completed trips \(1\).*Past/s);
 const base={id:'beach',departure:'2027-06-25',returnDate:'2027-06-28',mealGroups:['family','baby'],items:[]};
