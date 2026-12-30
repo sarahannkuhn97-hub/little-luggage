@@ -140,11 +140,11 @@ function openQuickAdd(trip,category,notes='',heading=''){
   if(editor.open)editor.close();
   category=category || (trip.withBaby===false ? PARENT : packView);
   const returning=page==='packing' && mode==='back';
-  const catalogue=QUICK_CATALOGUE.filter(item=>item.category===category);
+  const catalogue=QUICK_CATALOGUE.filter(item=>item.category===category).map(item=>({...item}));
   const seen=new Set(catalogue.map(itemKey));
   for(const item of packingSuggestions(trip)){
     if(item.category===category&&!seen.has(itemKey(item))){
-      catalogue.push(item);
+      catalogue.push({...item});
       seen.add(itemKey(item));
     }
   }
@@ -229,7 +229,7 @@ function savePicker(s){
    const [name,quantity]=packingQuantity(row.name.trim());
    if(!name.trim())return quickMessage('Enter an item name.');
    const match=lookupPacking(name,category);
-   drafts.push({name,quantity:quantity||1,category,heading:heading||row.heading||'Essentials',timing:match?.timing||EARLY,returnable:match?.returnable??true,buy:row.buy});
+   drafts.push({name,quantity:quantity||1,category,heading:heading||row.heading||'Essentials',timing:match?.timing||EARLY,returnable:match?.returnable??true,shopNames:row.shopNames,buy:row.buy});
  }
  const seen=new Set(list.filter(i=>!i.mealKey).map(itemKey));
  const assigned=editor.querySelector('#todo-assignee:enabled')?.value;
@@ -238,7 +238,7 @@ function savePicker(s){
    if(seen.has(itemKey(item)))return quickMessage(item.name+' is already on the list. Remove the duplicate to continue.');
    seen.add(itemKey(item));
    entries.push({id:id(),category,name:item.name,heading:item.heading,quantity:item.quantity||1,packed:false,home:false,note:item.note||'',timing:item.timing,returnable:category!==TODO&&item.returnable!==false,
-   ...(s.returning?{returnOnly:true}:{}),...(item.buy?{needsBuying:true}:{}),...(assigned==='mine'?{todoOwner:cloud.user()||'device'}:assigned?{assignedTo:assigned}:{})});
+   ...(s.returning?{returnOnly:true}:{}),...(item.buy?{needsBuying:true,shopNames:item.shopNames||[]}:{}),...(assigned==='mine'?{todoOwner:cloud.user()||'device'}:assigned?{assignedTo:assigned}:{})});
  }
  if(!entries.length)return;
  if(category===TODO)todoView.filter='all';
@@ -311,6 +311,11 @@ editor.addEventListener('click', event => {
   if(button.hasAttribute('data-buy-index')){
     const i=+button.dataset.buyIndex,active=button.getAttribute('aria-pressed')!=='true';
     button.setAttribute('aria-pressed',String(active));
+    const draft=s.tab==='custom'?s.rows[i]:s.catalogue[i];
+    if(active)assignStores(draft,names=>{
+      draft.shopNames=names;
+      button.title=storeLabel(names);
+    });
     if(s.tab==='custom')s.rows[i].buy=active;
     else {
       if(active){s.buy.add(i);s.chosen.add(i);button.parentElement.querySelector('input').checked=true}

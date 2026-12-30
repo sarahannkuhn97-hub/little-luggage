@@ -501,7 +501,7 @@ function render(focus) {
       <nav class="nav ${!home && showMeals ? 'with-meals':''}" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Family connected' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main><div class="wide-account">${accountButton}</div>${!home && !combined && trip && (page!=='meals' || !trip.mealGroups?.length) ? tripHeader(trip) : ''}${body}</main>
+    <main><div class="wide-account">${accountButton}</div>${!home && !combined && page!=='shopping' && trip && (page!=='meals' || !trip.mealGroups?.length) ? tripHeader(trip) : ''}${body}</main>
   </div>`;
   const art = app.querySelector('.hero-photo');
   if (art) {
@@ -749,14 +749,102 @@ function shoppingSelection() {
   return { list: shops.find(shop => shop.id === selectedShop) ?? shops[0], shops, key };
 }
 
+const shopFilters=new Map();
+function shopOptions(t){
+ const names=new Map();
+ const add=name=>names.set(name.toLowerCase(),name);
+ for(const shop of loadShops(dailyShoppingKey()))add(shop.name);
+ for(const item of [...t.items,...t.shopping||[]])for(const name of item.shopNames||[])add(name);
+ return [...names.values()];
+}
+function storeLabel(names){return names?.length?names.join(' · '):'Any shop'}
+function storeFields(t,selected=[]){
+ const names=shopOptions(t);
+ for(const n of selected)if(!names.includes(n))names.push(n);
+ return `<fieldset class="stores"><legend>Where can you buy it?</legend>
+ <label><input type="checkbox" data-any ${selected.length?'':'checked'}>Any shop</label>
+ <div class="store-choices">${names.map(n=>storeChoice(n,selected.includes(n))).join('')}</div>
+ <button type="button" class="more-store">+ Add shop</button></fieldset>`;
+}
+function storeChoice(n,checked){
+ return `<label><input type="checkbox" name="shopNames" value="${escapeHtml(n)}" ${checked?'checked':''}>${escapeHtml(n)}</label>`;
+}
+function setupStores(form){
+ const group=form.querySelector('.stores');
+ if(!group)return;
+ const any=group.querySelector('[data-any]');
+ group.onchange=e=>{
+   if(e.target===any)for(const box of group.querySelectorAll('[name=shopNames]'))box.checked=false;
+   any.checked=!group.querySelector('[name=shopNames]:checked');
+ };
+ group.querySelector('.more-store').onclick=()=>newStore(name=>{
+   group.querySelector('.store-choices').insertAdjacentHTML('beforeend',storeChoice(name,true));
+   any.checked=false;
+ });
+}
+function storeDialog(title,body,label,done){
+ const box=document.createElement('dialog');
+ box.className='store-sheet';
+ box.setAttribute('aria-label',title);
+ box.innerHTML=`<form><h2>${escapeHtml(title)}</h2>${body}<div class="actions"><button class="button" type="button" data-dismiss>Cancel</button><button class="button primary">${label}</button></div></form>`;
+ document.body.append(box);
+ const form=box.querySelector('form');
+ setupStores(form);
+ form.querySelector('[data-dismiss]').onclick=()=>box.close();
+ box.onclose=()=>box.remove();
+ form.onsubmit=e=>{e.preventDefault();if(done(new FormData(form),form)!==false)box.close()};
+ box.showModal();
+ return form;
+}
+function newStore(done){
+ const key=dailyShoppingKey();
+ const form=storeDialog('Add shop','<label>Shop name<input name="store" required maxlength="60" placeholder="e.g. Woolworths"></label><small>Also available in Daily Shop on this device.</small>','Add shop',(values,form)=>{
+   const name=values.get('store').trim();
+   const shops=loadShops(key);
+   if(key!==dailyShoppingKey()||!name||shopOptions(currentTrip()).some(n=>n.toLowerCase()===name.toLowerCase())){
+     form.elements.store.setCustomValidity(name?'This shop is already available.':'Enter a shop name.');
+     form.reportValidity();return false;
+   }
+   shops.push({id:id(),name,shopping:[]});
+   try{localStorage.setItem(key,JSON.stringify(shops))}catch{notify('Unable to save this shop.');return false}
+   done(name);
+ });
+ form.elements.store.oninput=()=>form.elements.store.setCustomValidity('');
+}
+function assignStores(item,done){
+ storeDialog(item.name?.trim()||'Choose shops',storeFields(currentTrip(),item.shopNames),'Done',values=>done(values.getAll('shopNames')));
+}
+function tripStorePage(t){
+ const choices=shopOptions(t);
+ const active=shopFilters.get(t.id);
+ if(!choices.includes(active))shopFilters.delete(t.id);
+ return `<section class="planner daily-plan trip-store">
+ <header class="grocery-hero"><div><h1 class="meal-script">Trip Shopping</h1>
+ <button data-action="dates" aria-label="Edit trip">${escapeHtml(t.name)} ${icon('edit')}</button></div><img src="groceries.png" alt=""></header>
+ <div class="shop-choice"><label class="daily-picker"><strong>${escapeHtml(shopFilters.get(t.id)||'All shops')} ${icon('chevron')}</strong>
+ <select aria-label="Filter trip shopping" id="trip-filter"><option value="">All shops</option>${choices.map(n=>`<option ${n===active?'selected':''} value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')}</select></label>
+ <button data-new-store>${icon('plus')} Add shop</button></div>
+ ${t.guestAccess?sharedShopping(t)+'<h2>My shopping</h2><small>Only you can see these items.</small>':''}
+ ${shoppingList(t,t)}</section>`;
+}
+app.addEventListener('change',e=>{
+ if(e.target.id==='trip-filter'){shopFilters.set(currentTrip().id,e.target.value);render('trip-filter')}
+});
+app.addEventListener('click',e=>{
+ if(e.target.closest('[data-new-store]'))newStore(()=>render());
+ const button=e.target.closest('[data-assign-store]');
+ if(!button)return;
+ const t=currentTrip(),key=button.dataset.assignStore;
+ const get=()=>[...currentTrip().items,...currentTrip().shopping||[]].find(i=>i.id===key);
+ assignStores(get(),names=>{
+   if(currentTrip()?.id!==t.id||!get())return;
+   get().shopNames=names;finish('Shops updated.');
+ });
+});
+
 function shoppingPage() {
   const { list, trip, shops } = shoppingSelection();
-  if (page !== 'daily') {
-    return `<div class="stack">${trip?.guestAccess ? sharedShopping(trip) : ''}<section class="card shopping-card" aria-label="Trip shopping list">
-      ${trip?.guestAccess ? '<h2>My shopping</h2><small>Only you can see these items.</small>' : ''}
-      ${trip ? shoppingList(trip, trip) : '<button class="button" data-page="trips">Choose a trip</button>'}
-    </section></div>`;
-  }
+  if(page!=='daily')return trip?tripStorePage(trip):'<button class="button" data-page="trips">Choose a trip</button>';
   return `<section class="planner daily-plan">
     <header class="grocery-hero"><h1 class="meal-script">Daily Shop</h1><img src="groceries.png" alt=""></header>
     <div class="shop-choice">
@@ -776,40 +864,33 @@ function shoppingList(list, trip) {
     ...(trip?.items ?? []).filter(item => item.needsBuying).map(item => [item, false]),
     ...(list.shopping ?? []).map(item => [item, true]),
   ];
-  const pendingItems = entries.filter(([item]) => !item.bought);
-  const boughtItems = entries.filter(([item]) => item.bought);
+  const filter=trip&&shopFilters.get(trip.id);
+  const visible=entries.filter(([item])=>!filter||!item.shopNames?.length||item.shopNames.includes(filter));
+  const pendingItems = visible.filter(([item]) => !item.bought);
+  const boughtItems = visible.filter(([item]) => item.bought);
   const row = ([item, standalone]) => {
     const itemId = escapeHtml(item.id);
     const name = escapeHtml(item.name);
     return `<li class="item ${item.bought ? 'checked' : ''}"><label>
       <input type="checkbox" id="shop-${itemId}" data-buy-item="${itemId}" ${item.bought ? 'checked' : ''} aria-label="Bought: ${name}">
       <span class="item-name">${item.sources ? requirementLabel(item) : item.quantity > 1 ? `${item.quantity} × ${name}` : name}</span></label>
+      ${trip?`<button type="button" class="shop-tag" data-assign-store="${itemId}" aria-label="Shops for ${name}">${escapeHtml(storeLabel(item.shopNames))} ${icon("chevron")}</button>`:""}
       <button type="button" class="icon-button" ${standalone ? 'data-edit-shopping' : 'data-edit'}="${itemId}" aria-label="Edit shopping item ${name}">${icon('edit')}</button></li>`;
   };
-  if(!trip){
-    return `<div id="shopping-list" data-check-group="shopping">
+  return `<div id="shopping-list" data-check-group="shopping">
       <section class="daily-card">
         <header><h2>To buy (${pendingItems.length})</h2>
           <button data-action="add-shopping">${icon('plus')} Add item</button>
         </header>
         ${pendingItems.length?`<ul class="items shopping-pending">${pendingItems.map(row).join('')}</ul>`:
-        `<p class="empty">${entries.length?'Everything bought!':'Tap Add item to start your list.'}</p>`}
+        `<p class="empty">${visible.length?'Everything bought!':filter?'No items for this shop.':'Tap Add item to start your list.'}</p>`}
       </section>
-      ${boughtItems.length?`<details class="daily-card recently-bought" open>
+      ${boughtItems.length?`<details class="daily-card recently-bought" ${!trip||app.querySelector(".trip-store details.recently-bought[open]")?"open":""}>
         <summary id="shopping-bought-toggle">Bought (${boughtItems.length}) ${icon('chevron')}</summary>
-        <p>Each item clears an hour after you tick it.</p>
+        ${trip?'':'<p>Each item clears an hour after you tick it.</p>'}
         <ul class="items">${boughtItems.map(row).join('')}</ul>
       </details>`:''}
     </div>`;
-  }
-  return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-label="Shopping list">
-    <div class="group-header"><p class="shopping-count">${entries.length ? `${pendingItems.length} to buy` : 'No items yet'}</p>
-      <button class="button shopping-add" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')} Add item</button></div>
-    ${pendingItems.length ? `<ul class="items shopping-pending">${pendingItems.map(row).join('')}</ul>`
-      : entries.length ? '<p class="empty">Everything on this list is bought.</p>'
-        : `<p class="empty">${trip ? 'Tick “Need to buy” on a packing item, or tap Add item here.' : 'No items for this shop yet.'}</p>`}
-    ${completedList(`bought:${trip ? 'trip' : 'shop'}:${list.id}`, 'Bought', boughtItems.map(row), 'shopping-bought')}
-    </section>`;
 }
 
 function saveShopping(selection, message, focus) {
@@ -861,7 +942,8 @@ function shoppingItemForm(itemId) {
   const form = openForm(item ? 'Edit shopping item' : 'Add shopping item', `
     <label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
     ${opened.trip && !opened.trip.guestAccess ? `<label class="check"><input type="checkbox" name="food" ${item?.food?"checked":""}> Food · share with food guests</label>` : ""}
-    <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${item?.quantity ?? 1}" required></label>`, (values, form) => {
+    <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${item?.quantity ?? 1}" required></label>
+    ${opened.trip?storeFields(opened.trip,item?.shopNames??(!item&&shopFilters.get(opened.trip.id)?[shopFilters.get(opened.trip.id)]:[])):""}`, (values, form) => {
     const name = values.get('name').trim();
     const selection = latestSelection();
     const existing = selection?.list.shopping?.find(entry => entry.id === itemId);
@@ -871,18 +953,33 @@ function shoppingItemForm(itemId) {
       return;
     }
     const entry = existing ?? { id: id(), bought: false };
+    if(selection.trip)entry.shopNames=values.getAll('shopNames');
     if (selection.trip && !selection.trip.guestAccess) entry.food=values.has('food');
     Object.assign(entry, { name, quantity: Number(values.get('quantity')) });
     if (!existing) (selection.list.shopping ??= []).push(entry);
     if (saveShopping(selection, null, 'shop-' + entry.id)) {
       document.getElementById('shop-' + entry.id)?.scrollIntoView({ block: 'nearest' });
     }
-  }, { label: item ? 'Save item' : 'Add to shopping list', remove: item && (() => {
+  }, { label: item ? 'Save item' : opened.trip?'Add to trip list':'Add to shopping list', remove: item && (() => {
     const selection = latestSelection();
     if (!selection) return;
     selection.list.shopping = selection.list.shopping.filter(entry => entry.id !== itemId);
     saveShopping(selection, 'Shopping item removed.');
   }) });
+  setupStores(form);
+  if(opened.trip){
+    const qty=form.elements.quantity;
+    qty.id='trip-qty';
+    const label=qty.parentElement;
+    label.htmlFor=qty.id;
+    const step=document.createElement('div');
+    step.className='qty-step';
+    label.after(step);
+    step.innerHTML='<button type="button" aria-label="Decrease quantity">−</button><button type="button" aria-label="Increase quantity">+</button>';
+    step.firstChild.onclick=()=>qty.stepDown();
+    step.lastChild.onclick=()=>qty.stepUp();
+    step.lastChild.before(qty);
+  }
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
 }
 
@@ -1776,7 +1873,7 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
     ${assigned ? `<p class="muted">${escapeHtml(assigneeLabel(assigned))}</p>` : returning ? '' : todoAssignmentField(item?.todoOwner)}
     ${returning ? '' : `<input type="hidden" name="timing" value="${item?.timing ?? EARLY}">`}
     <label>Note <small>Optional</small><input name="note" maxlength="230" value="${escapeHtml(item?.note)}"></label>
-    ${returning ? '' : `<label class="check"><input type="checkbox" name="needsBuying" ${item?.needsBuying ? 'checked' : ''}> Need to buy</label>`}
+    ${returning ? '' : `<label class="check"><input type="checkbox" name="needsBuying" ${item?.needsBuying ? 'checked' : ''}> Need to buy</label><div data-packing-stores ${item?.needsBuying?"":"hidden"}>${storeFields(trip,item?.shopNames)}</div>`}
     ${returning ? '' : `<label class="check" data-returnable><input type="checkbox" name="returnable" ${(item?.returnable ?? true) ? 'checked' : ''}> Include on the return checklist if packed</label>`}`;
   let headingChoices = [];
   const form = openForm(item ? 'Edit item' : 'Add new item', body, (values, form) => {
@@ -1822,6 +1919,7 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
       if (assignee && assignee!=='mine' && !entry.assignedTo) Object.assign(entry, { assignedTo: assignee, packed: false });
       if (entry.needsBuying || values.has('needsBuying')) {
         entry.needsBuying = values.has('needsBuying');
+        entry.shopNames=entry.needsBuying?values.getAll('shopNames'):[];
         if (!entry.needsBuying) entry.bought = false;
       }
     }
@@ -1848,6 +1946,8 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
     finish('Item removed.');
   }) });
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
+  setupStores(form);
+  if(form.elements.needsBuying)form.elements.needsBuying.onchange=e=>{form.querySelector('[data-packing-stores]').hidden=!e.target.checked};
   const headingSelect = form.elements.heading;
   const customHeading = form.elements.customHeading;
   const updateCustomHeading = () => {
