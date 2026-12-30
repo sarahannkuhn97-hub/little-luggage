@@ -210,7 +210,9 @@ async function writeTrip(family, entry) {
   throw new Error('Another device is updating this trip. Your edits are saved here and will retry.');
 }
 
+let mealWriting=false;
 function syncShared() {
+  if(mealWriting)return syncWork;
   if (!sharedKey || syncWork || !navigator.onLine) return syncWork;
   const key = sharedKey;
   const family = membership.family_id;
@@ -272,6 +274,7 @@ function syncShared() {
       // Editing the screen must never mutate a saved revision or an in-flight write.
       const changed = data.active && accessChanged(data.trips.find(t=>t.id===data.active),sharedTrips.find(t=>t.id===data.active));
       data.trips = structuredClone(sharedTrips);
+      if(changed || revoked)document.querySelector?.('.meal-dialog')?.close();
       if (changed && !revoked) {
         if (editor.open) editor.close();
         tripTasks = tripTasks.filter(task=>task.trip_id!==data.active);
@@ -311,6 +314,7 @@ function syncShared() {
 }
 
 function leaveShared() {
+  document.querySelector?.('.meal-dialog')?.close();
   if (sharedKey) {
     sharedKey = null;
     data = load();
@@ -382,7 +386,7 @@ async function connectFamily() {
 function remindersFor(trip) {
   const dates = scheduleDates(trip);
   const reminders = Object.keys(timings).flatMap(timing => {
-    const open = trip.items.filter(item => item.timing === timing && !item.packed).length;
+    const open = trip.items.filter(item => !(item.mealKey && item.needsBuying) && item.timing === timing && !item.packed).length;
     return open ? [{ date: dates[timing], hour: timing === NIGHT ? 18 : 8, title: trip.name, message: `${timings[timing]} · ${open} things to check.` }] : [];
   });
   const open = trip.returning?.filter(item => !item.home).length;
@@ -444,7 +448,7 @@ function tripHome(){
  const mine=[], completed=[];
  const user=cloud.user();
  data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).forEach(t=>{
- const items=t.items.filter(i=>i.category!==TODO && (t.withBaby!==false || i.category!==BAG)), n=items.filter(i=>i.packed).length;
+ const items=t.items.filter(i=>i.category!==TODO && !(i.mealKey && i.needsBuying) && (t.withBaby!==false || i.category!==BAG || i.mealKey)), n=items.filter(i=>i.packed).length;
  const todo=t.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(t,i):null)).length;
  const included=!sharedKey || t.travellers?.includes(user);
  if (!included) return;
@@ -463,8 +467,6 @@ function tripHeader(t){
  <div class="book-title"><div><h1>${escapeHtml(t.name)}</h1><button class="trip-dates" aria-label="Edit trip, ${datesLabel(t)}" data-action="dates" title="Edit trip">${icon('calendar')}${datesLabel(t).replace(/\b0(\d)\b/g,'$1')} ${icon('edit')}</button></div>
  <div class="case-art" aria-hidden="true"></div></div></header>`;
  return `<header class="trip-bar">
- ${page==='meals'?mealBanner():''}
-
  <div class="trip-title"><h1>${escapeHtml(t.name)}</h1><span>${datesLabel(t)}</span></div>
  <button class="icon-button edit-trip" data-action="dates" aria-label="Edit trip" title="Edit trip">${icon('edit')}</button></header>`;
 }
@@ -478,7 +480,7 @@ function render(focus) {
   }
   const openTasks = taskCount();
   const trip = currentTrip();
-  const showMeals = trip?.mealGroups?.length || page === 'meals';
+  const showMeals = !trip?.guestAccess || trip.guestAccess.meals && trip.mealGroups?.length;
   const sections = home ? [
     ['trips','Home','home'], ['daily','Daily Shop','basket'], ['guides','Guides','book'], ['family','Family','people'],
   ] : [
@@ -486,7 +488,7 @@ function render(focus) {
     ...(showMeals ? [['meals','Meals','meals']] : []),
   ];
   const nav = sections.map(([key, label, symbol]) => `<button data-page="${key}" ${(page === 'tasks' ? 'todo' : page) === key ? 'aria-current="page"' : ''}
-    ${key === 'todo' && openTasks ? `aria-label="To-do, ${openTasks} open"` : ''}>${icon(symbol)}${label}
+    ${key === 'todo' && openTasks ? `aria-label="To-do, ${openTasks} open"` : `aria-label="${label}"`}>${icon(symbol)}${key==='shopping'||key==='packing'?'<span class="nav-long">'+label+'</span><span aria-hidden="true" class="nav-short">'+(key==='shopping'?'Shop':'Pack')+'</span>':label}
     ${key === 'todo' ? `<span id="task-badge" class="task-badge" aria-hidden="true" ${openTasks ? '' : 'hidden'}>${openTasks}</span>` : ''}</button>`).join('');
   const firstTrip = page === 'packing' && !trip;
   const pages = { trips: tripHome, daily: shoppingPage, packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage, account: accountPage, meals: () => mealsPage(trip) };
@@ -497,13 +499,13 @@ function render(focus) {
   </div>` : '';
   const body = switcher + pages[page]();
   const accountButton = `${home && membership && window.LittleLuggagePush ? '<button class="my-account" aria-label="Notifications" data-page="account" data-alerts><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 20q2 4 4 0M12 1v2"/></svg></button>':""}<button class="my-account" aria-label="Account settings" data-page="account"><span data-avatar>${avatar()}</span></button>`;
-  app.innerHTML = `<div class="layout ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
+  app.innerHTML = `<div class="layout ${page==="meals"?"luggage":""} ${home?'home-area':''} ${page==='daily'?'daily-home':''}">
     <aside class="sidebar"><button class="brand" data-page="trips" aria-label="Little Luggage home"><img class="brand-mark" src="icons/boy-and-suitcase-oat-192.png" alt=""><span class="brand-name">Little Luggage</span></button>
       <div class="phone-account">${accountButton}</div>
       <nav class="nav ${!home && showMeals ? 'with-meals':''}" aria-label="Main navigation">${nav}</nav>
       <div class="device"><strong>${icon('phone')} ${membership ? 'Family connected' : 'On this device'}</strong>${membership ? 'Trip lists sync as you go.' : 'Trip lists save as you go.'}</div>
     </aside>
-    <main><div class="wide-account">${accountButton}</div>${!home && trip ? tripHeader(trip) : ''}${body}</main>
+    <main><div class="wide-account">${accountButton}</div>${!home && trip && (page!=='meals' || !trip.mealGroups?.length) ? tripHeader(trip) : ''}${body}</main>
   </div>`;
   const art = app.querySelector('.hero-photo');
   if (art) {
@@ -567,7 +569,7 @@ function chooseBag(){
  const trip=currentTrip();
  if(!trip || trip.withBaby===false)return;
  const returning=mode==='back';
- const items=returning?(trip.returning||[]):trip.items;
+ const items=returning?(trip.returning||[]):trip.items.filter(i=>!(i.mealKey && i.needsBuying));
  const sheet=document.createElement('dialog');
  sheet.className='bag-sheet';
  sheet.setAttribute('aria-labelledby','bag-title');
@@ -600,7 +602,8 @@ function checklist(trip) {
  if (trip.withBaby===false) packView=PARENT;
  const remaining=trip.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(trip,i):null)).length;
   const returning = page === 'packing' && mode === 'back';
-  const list = returning ? (trip.returning ?? []) : trip.items;
+  const list = returning ? (trip.returning ?? []) : trip.items.filter(i=>!(i.mealKey && i.needsBuying))
+    .map(i=>i.mealKey && trip.withBaby===false && i.category===BAG ? {...i,category:PARENT} : i);
   const packingItems = list.filter(item => item.category !== TODO);
 
   const assignees = new Map();
@@ -623,7 +626,7 @@ function checklist(trip) {
     const control = assigned ? `data-checklist-task="${itemId}" data-task-complete="${itemId}"
       ${task && task.assigned_to === cloud.user() && !completingTasks.has(item.id) ? '' : 'disabled'}` : `data-item="${itemId}"`;
     return `<li class="item ${checked ? 'checked' : ''}"><label><input type="checkbox" id="item-${itemId}" ${control} ${checked ? 'checked' : ''}>
-      <span><span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${escapeHtml(item.name)}</span>${item.note && item.category===TODO ? `<small>${escapeHtml(item.note)}</small>` : ''}</span>
+      <span><span class="item-name">${item.sources ? requirementLabel(item) : item.quantity > 1 ? `${item.quantity} × ` : ''}${item.sources?'':escapeHtml(item.name)}</span>${item.note && item.category===TODO ? `<small>${escapeHtml(item.note)}</small>` : ''}</span>
       ${assigned ? `<span class="todo-assignee-description" data-assignee-label="${number}">Assigned to ${escapeHtml(checklistAssigneeName(item.assignedTo, number))}</span>` : ''}</label>
       ${assigned ? marker(number) : ''}
       ${returning ? '' : `${assigned ? '' : `<span class="timing">${timings[item.timing]}</span>`}
@@ -734,7 +737,7 @@ function shoppingList(list, trip) {
     const name = escapeHtml(item.name);
     return `<li class="item ${item.bought ? 'checked' : ''}"><label>
       <input type="checkbox" id="shop-${itemId}" data-buy-item="${itemId}" ${item.bought ? 'checked' : ''} aria-label="Bought: ${name}">
-      <span class="item-name">${item.quantity > 1 ? `${item.quantity} × ` : ''}${name}</span></label>
+      <span class="item-name">${item.sources ? requirementLabel(item) : item.quantity > 1 ? `${item.quantity} × ${name}` : name}</span></label>
       <button type="button" class="icon-button" ${standalone ? 'data-edit-shopping' : 'data-edit'}="${itemId}" aria-label="Edit shopping item ${name}">${icon('edit')}</button></li>`;
   };
   return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-label="Shopping list">
@@ -1303,7 +1306,7 @@ function saveChecklistForm(trip) {
       field.reportValidity();
       return;
     }
-    const items = trip.items.map(item => ({
+    const items = trip.items.filter(x=>!x.mealKey).map(item => ({
       name: item.name, category: item.category, heading: packingHeading(item),
       quantity: item.quantity, timing: item.timing, note: item.note, returnable: item.returnable,
     }));
@@ -1336,7 +1339,7 @@ function continueSharedNote(trip) {
 
 function checklistRows(saved) {
   return [
-    ...(saved.items ?? []).map(item => ({ item, section: item.category, heading: packingHeading(item) })),
+    ...(saved.items ?? []).filter(x=>!x.mealKey).map(item => ({ item, section: item.category, heading: packingHeading(item) })),
     ...(saved.shopping ?? []).map(item => ({ item, section: 'shopping', heading: '' })),
   ];
 }
@@ -1828,6 +1831,7 @@ function combinedSelector(key) {
   return ['todo','tasks'].includes(key) ? `.todo-switch [data-page="${key}"]` : `.nav [data-page="${key}"]`;
 }
 function selectPage(nextPage) {
+  if(nextPage==='meals') mealCursor.group='';
   page = nextPage;
   linkedTask = null;
   focusLinkedTask = false;
@@ -1881,6 +1885,10 @@ app.addEventListener('click', event => {
     app.querySelector(`[data-guide="${guide}"]`).focus({ preventScroll: true });
   }
   if (next.trip) navigateToTrip(data.trips.find(entry => entry.id === next.trip));
+  if (next.edit && !(page==='packing' && mode==='back')) {
+    const linked=trip.items.find(i=>i.id===next.edit && i.sources);
+    if(linked)return requirementDetails(trip,linked);
+  }
   if (next.edit) itemForm(trip, next.edit, BAG, page === 'packing' && mode === 'back');
   if (next.editPerson) editFamilyPerson(next.editPerson);
   if (next.editShopping || next.action === 'add-shopping') shoppingItemForm(next.editShopping);
@@ -1998,7 +2006,7 @@ app.addEventListener('change', event => {
   }
   if (event.target.dataset.sharedBuy) {
     const item=currentTrip()?.sharedShopping?.find(i=>i.id===event.target.dataset.sharedBuy);
-    if (item) { item.bought=event.target.checked; finish(); }
+    if (item) { item.bought=event.target.checked; item.doneQuantity=item.bought?item.quantity:0; finish(); }
     return;
   }
   const { item: itemId, buyItem } = event.target.dataset;
@@ -2009,6 +2017,7 @@ app.addEventListener('change', event => {
       ?? selection.list?.shopping?.find(entry => entry.id === buyItem);
     if (item) {
       item.bought = event.target.checked;
+      if(item.sources)item.doneQuantity=item.bought?item.quantity:0;
       const focus = item.bought
         ? app.querySelector('.shopping-pending [data-buy-item]:not(:checked)')?.id ?? 'shopping-bought-toggle'
         : event.target.id;
@@ -2020,6 +2029,7 @@ app.addEventListener('change', event => {
   const returning = page !== 'todo' && mode === 'back';
   const item = (returning ? trip.returning : trip.items).find(entry => entry.id === itemId);
   item[returning ? 'home' : 'packed'] = event.target.checked;
+  if (!returning && item.sources)item.doneQuantity=item.packed?item.quantity:0;
   if (!returning) refreshReturnItems(trip);
   finish(null, event.target.id);
 });

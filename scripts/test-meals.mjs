@@ -22,7 +22,7 @@ assert.doesNotMatch(upcoming,/Past|Daily shop/);
 assert.match(past,/Completed trips \(1\).*Past/s);
 const base={id:'beach',departure:'2027-06-25',returnDate:'2027-06-28',mealGroups:['family','baby'],items:[]};
 assert.equal(ctx.mealsPage(base).match(/aria-pressed=/g).length,4);
-assert.equal(ctx.mealsPage({...base,returnDate:''}).match(/aria-pressed=/g).length,1);
+assert.ok(ctx.mealsPage({...base,returnDate:''}).includes('min="'+base.departure+'" max="'+base.departure+'"'));
 const breakfast={id:'a',slot:'breakfast',date:base.departure,group:'baby',name:'Porridge',ingredients:[{name:'Oats'},{name:'Milk',buy:true}]};
 const lunch={...breakfast,id:'b',slot:'lunch',name:'Smoothie',ingredients:[{name:'milk',buy:true}]};
 const local=structuredClone(base),remote=structuredClone(base);

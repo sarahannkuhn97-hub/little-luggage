@@ -171,7 +171,7 @@ function buyButton(s,idx,active){
 function drawPicker(s){
  const custom=s.tab==='custom';
  const trip=activeQuickTrip(s);
- const existing=new Set(quickTripItems(s).map(itemKey));
+ const existing=new Set(quickTripItems(s).filter(i=>!i.mealKey).map(itemKey));
  const groups=new Map();
  s.catalogue.forEach((entry,i)=>{
    if(!groups.has(entry.heading))groups.set(entry.heading,[]);
@@ -231,7 +231,7 @@ function savePicker(s){
    const match=lookupPacking(name,category);
    drafts.push({name,quantity:quantity||1,category,heading:heading||row.heading||'Essentials',timing:match?.timing||EARLY,returnable:match?.returnable??true,buy:row.buy});
  }
- const seen=new Set(list.map(itemKey));
+ const seen=new Set(list.filter(i=>!i.mealKey).map(itemKey));
  const assigned=editor.querySelector('#todo-assignee:enabled')?.value;
  const entries=[];
  for(const item of drafts){

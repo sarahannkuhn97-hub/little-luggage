@@ -155,7 +155,7 @@ function sharedShopping(trip) {
   const rows = trip.sharedShopping || [];
   const row = x => `<li class="item ${x.bought?'checked':''}"><label>
     <input type="checkbox" data-shared-buy="${escapeHtml(x.id)}" ${x.bought?'checked':''}>
-    <span class="item-name">${x.quantity>1?escapeHtml(x.quantity)+' × ':''}${escapeHtml(x.name)}</span></label></li>`;
+    <span class="item-name">${x.measured!=null?requirementLabel(x):(x.quantity>1?escapeHtml(x.quantity)+' × ':'')+escapeHtml(x.name)}</span></label></li>`;
   return `<section class="card"><h2>Shared ${trip.guestAccess.shopping==='food'?'food ':''}shopping</h2>
     <small>Ticking an item marks it bought for everyone.</small>
     ${rows.length?`<ul class="items">${rows.filter(x=>!x.bought).map(row).join('')}</ul>`:'<p>No shared items yet.</p>'}

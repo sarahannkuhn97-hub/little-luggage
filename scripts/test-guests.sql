@@ -42,9 +42,28 @@ begin
  assert public.ll_save_guest(tid,r->>'revision',p)::text like '%Oats%';
  assert public.ll_save_guest(tid,r->>'revision',p) is null;
  assert public.ll_guest_trips()::text like '%private%';
+ r:=public.ll_guest_trips()->0;
+ p:=jsonb_set(r->'content','{meals}',(r#>'{content,meals}')||'[
+ {"id":"dish-2","name":"Toast","date":"2027-01-03","group":"family","slot":"breakfast",
+ "ingredients":[{"id":"egg","name":"Eggs","quantity":2,"unit":"each","buy":true}],
+ "supplies":[{"id":"pan","name":"Pan","buy":true,"reusable":true}]},
+ {"id":"dish-3","name":"Omelette","date":"2027-01-03","group":"family","slot":"breakfast",
+ "ingredients":[{"id":"egg","name":"Eggs","quantity":3,"unit":"each","buy":true}],
+ "supplies":[{"id":"pan","name":"Pan","buy":true,"reusable":true}]}]'::jsonb);
+ r:=public.ll_save_guest(tid,r->>'revision',p);
+ assert (r#>'{content,sharedShopping}') @> '[{"name":"Eggs","quantity":5,"unit":"each"}]';
+ assert (r#>'{content,sharedShopping}')::text not like '%Pan%';
+ assert jsonb_array_length(r#>'{content,meals}')=3;
+ p:=jsonb_set(r->'content','{meals}',(r#>'{content,meals}')||'[
+ {"id":"dish-4","name":"Egg sandwich","date":"2027-01-04","group":"family","slot":"lunch",
+ "ingredients":[{"id":"egg","name":"Eggs","quantity":2,"unit":"each","buy":true,"share":"dish-2:egg"},
+ {"id":"oats","name":"Oats","buy":true,"extra":true}]}]'::jsonb);
+ r:=public.ll_save_guest(tid,r->>'revision',p);
+ assert (r#>'{content,sharedShopping}') @> '[{"name":"Eggs","quantity":5},{"name":"Oats","quantity":2}]';
  perform set_config('request.jwt.claim.sub',full_member::text,true);
  assert (select count(*) from public.ll_trips)=1 and (select count(*) from public.ll_trip_tasks)=1;
  select content into p from public.ll_trips where id=tid;
+ assert (p->'items') @> '[{"name":"Pan","quantity":1,"kind":"supply"}]';
  assert p::text like '%secret%' and p::text not like '%private%' and p::text like '%Porridge%';
  assert p#>>'{items,1,bought}'='true' and p#>>'{shopping,0,bought}'='false';
  begin

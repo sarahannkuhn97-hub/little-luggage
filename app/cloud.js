@@ -220,6 +220,13 @@ function mergeTrip(base, local, remote) {
     for (const key of Object.keys(edited)) {
       if (!same(old?.[key], edited[key])) merged[key] = edited[key];
     }
+    // A checkmark covers only the amount this device actually displayed.
+    if (edited.doneQuantity!=null && edited.quantity!==latest.quantity &&
+        (edited.doneQuantity!==old?.doneQuantity || edited.bought!==old?.bought || edited.packed!==old?.packed)) {
+      merged.doneQuantity=Math.min(edited.doneQuantity,latest.quantity);
+      const field='mealKey' in latest && !latest.needsBuying?'packed':'bought';
+      merged[field]=merged.doneQuantity>=latest.quantity;
+    }
     return merged;
   };
   const items = (old = [], edited = [], latest = []) => {
