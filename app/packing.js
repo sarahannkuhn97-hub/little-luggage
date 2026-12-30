@@ -550,20 +550,28 @@ function completedList(key, label, rows, className) {
 }
 
 let packView=BAG;
-const bagTitles={baby:'Baby’s bag',parent:'My bag'};
+const bagTitles={baby:'Baby’s bag',parent:'My bag',food:'Food'};
+function viewBag(item){
+ return item.condiment||item.kind==='ingredient'&&item.mealKey?'food':item.category;
+}
+function tripBags(t,back){
+ const keys=t.withBaby===false?[PARENT]:[BAG,PARENT];
+ if(!back&&(t.mealGroups?.length||t.items.some(i=>viewBag(i)==='food')))keys.push('food');
+ return keys;
+}
 function bagProgress(key,items,returning){
- const rows=items.filter(item=>item.category===key);
+ const rows=items.filter(item=>viewBag(item)===key);
  const count=rows.filter(item=>returning?item.home:item.packed).length;
  return rows.length?count+' of '+rows.length+' packed':'No items yet';
 }
 function bagBar(trip,items,returning){
  return `<div class="bag-bar"><div><h2>${bagTitles[packView]}</h2>
  <span>${bagProgress(packView,items,returning)}</span></div>
- ${trip.withBaby===false?'':`<button type="button" data-switch-bag aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17l-4-4m5 14H4l4 4"/></svg>Switch bag</button>`}</div>`;
+ ${tripBags(trip,returning).length===1?'':`<button type="button" data-switch-bag aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17l-4-4m5 14H4l4 4"/></svg>Switch bag</button>`}</div>`;
 }
 function chooseBag(){
  const trip=currentTrip();
- if(!trip || trip.withBaby===false)return;
+ if(!trip)return;
  const returning=mode==='back';
  const items=returning?(trip.returning||[]):trip.items.filter(i=>!(i.mealKey && i.needsBuying));
  const sheet=document.createElement('dialog');
@@ -571,8 +579,8 @@ function chooseBag(){
  sheet.setAttribute('aria-labelledby','bag-title');
  sheet.innerHTML=`<div class="bag-content"><div class="bag-grip"></div>
  <div class="bag-head"><h2 id="bag-title">Choose a bag</h2><button aria-label="Close bag selector" class="icon-button" data-dismiss>×</button></div>
- ${[BAG,PARENT].map(key=>`<button class="bag-choice" data-pack-view="${key}" aria-pressed="${key===packView}">
- <span class="bag-art" aria-hidden="true"></span><span><strong>${bagTitles[key]}</strong><small>${bagProgress(key,items,returning)}</small></span>
+ ${tripBags(trip,returning).map(key=>`<button class="bag-choice" data-pack-view="${key}" aria-pressed="${key===packView}">
+ ${key==='food'?'<img class="food-bag" alt="" src="groceries.png">':'<span class="bag-art" aria-hidden="true"></span>'}<span><strong>${bagTitles[key]}</strong><small>${bagProgress(key,items,returning)}</small></span>
  <span class="bag-indicator">${icon(key===packView?'check':'chevron')}</span></button>`).join('')}</div>`;
  document.body.append(sheet);
  sheet.onclose=()=>sheet.remove();
@@ -595,7 +603,7 @@ app.addEventListener('click',event=>{
  if(event.target.closest('[data-switch-bag]'))chooseBag();
 });
 function checklist(trip) {
- if (trip.withBaby===false) packView=PARENT;
+ if(!tripBags(trip,mode==='back').includes(packView))packView=PARENT;
  const remaining=trip.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(trip,i):null)).length;
   const returning = page === 'packing' && mode === 'back';
   const list = returning ? (trip.returning ?? []) : trip.items.filter(i=>!(i.mealKey && i.needsBuying))
@@ -635,7 +643,7 @@ function checklist(trip) {
     const headingTag = isTodo ? 'h3' : 'h4';
     const headings = new Map();
     const done = [];
-    for (const item of list.filter(entry => entry.category === category)) {
+    for (const item of list.filter(entry => viewBag(entry) === category)) {
       if (isTodo && todoDone(item, item.assignedTo ? checklistTaskItem(trip, item) : null)) {
         done.push(item);
         continue;
@@ -678,7 +686,7 @@ function checklist(trip) {
   </div><button class="button primary add-item" data-category="${packView}" data-action="add">${icon('plus')} Add</button></div>
   ${returning && !list.length ? '<p class="empty">Items marked to come home appear here once you pack them under Going away.</p>' : ''}
   ${bagBar(trip,packingItems,returning)}
-  ${section(packView, categories[packView])}
+  ${section(packView, bagTitles[packView])}
   </section>`;
 }
 
@@ -1976,6 +1984,7 @@ app.addEventListener('click', event => {
       });
     } else datesForm(trip);
   }
+  if(next.action==='condiments'||(next.category==='food'&&['add','add-under-heading'].includes(next.action)))return pantryForm(trip);
   if (next.action === 'add') openQuickAdd(trip, next.category, '', next.category===TODO?'Before you leave':'');
   if (next.action === 'toggle-heading') {
     const key = headingKey(trip, page === 'packing' && mode === 'back', next.category, next.heading);

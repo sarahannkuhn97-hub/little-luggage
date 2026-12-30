@@ -217,7 +217,7 @@ function mealsPage(trip) {
     ${group?`<div class="group-heading"><button data-open-group="" aria-label="Back to meal plan">${icon('chevron')}Back</button><h1>${icon(group)}${mealPeople[group]} meals</h1></div>`:
       banner+`<div class="meal-title"><h1 class="meal-script">${date===calendarDate()?'<img alt="Today" src="meal-today.png">':'Meal plan'}</h1>${trip.guestAccess?'':`<button class="edit-plan" aria-label="Edit plan" data-action="dates">${icon('edit')}</button>`}</div>`}
     ${mealDateControl(trip)}
-    <div class="meal-stack">${group?slots:cards}</div>
+    <div class="meal-stack">${group?slots:cards+pantryCard(trip)}</div>
     ${outside.length && !group?`<details><summary>Outside your trip dates (${outside.length})</summary>${outside.map(m=>`<button class="button" data-dish="${escapeHtml(m.id)}">${escapeHtml(m.date)} · ${escapeHtml(m.name)}</button>`).join('')}</details>`:''}
     <div class="meal-land" aria-hidden="true">${group==='baby'?art('bear'):group?art('island'):''}</div>
   </div>`;
@@ -300,16 +300,16 @@ function breadEntry(item){
 function portionId(m,x,i){
   return x.share || (x.reusable || (!x.quantity&&!x.extra) ? 'common' : m.id+':'+(x.id||'ingredient-'+i));
 }
-function ingredientMatches(trip,draft,item){
+function ingredientMatches(trip,draft,item,anyAmount=false){
   const matches=[];
   const meals=(trip.meals||[]).filter(m=>m.id!==draft.id).concat(draft);
   for(const m of meals){
     if(m.prepared)continue;
     (m.ingredients||[]).forEach((x,i)=>{
       if(m===draft && item.id===x.id)return;
-      if(ingredientText(item.name)!==ingredientText(x.name)||!!x.reusable!==!!item.reusable)return;
-      if(item.quantity && !x.quantity)return;
-      if(item.unit && ingredientText(item.unit).replace(/^loaves$/,'loaf')!==ingredientText(x.unit).replace(/^loaves$/,'loaf'))return;
+      if(ingredientText(item.name)!==ingredientText(x.name))return;
+      if(!anyAmount && item.quantity && !x.quantity)return;
+      if(!anyAmount && item.unit && ingredientText(item.unit).replace(/^loaves$/,'loaf')!==ingredientText(x.unit).replace(/^loaves$/,'loaf'))return;
       matches.push({m,x,group:x.sourceGroup||m.group,share:portionId(m,x,i)});
     });
   }
@@ -317,7 +317,7 @@ function ingredientMatches(trip,draft,item){
 }
 function usePortion(next,match,more){
   const {x,group,share}=match;
-  return {...next,name:x.name,buy:!!x.buy,unit:x.unit||'',quantity:more?(x.quantity?(next.quantity||1):null):x.quantity||null,
+  return {...next,reusable:!!x.reusable,condimentId:more?undefined:x.condimentId,name:x.name,buy:!!x.buy,unit:x.unit||'',quantity:more?(x.quantity?(next.quantity||1):null):x.quantity||null,
     sourceGroup:group,share:more?'':share,extra:more&&!x.quantity};
 }
 function quantityText(quantity,unit){
@@ -333,6 +333,7 @@ function mealRequirements(t) {
     const ingredients=m.prepared?[{name:m.name,id:'prepared'}]:m.ingredients||[];
     for(const [kind,list] of [['ingredient',ingredients],['supply',m.supplies||[]]]){
       list.forEach((x,i)=>{
+        if(x.condimentId && t.items?.some(i=>i.condiment && i.id===x.condimentId))return;
         const name=normal(x.name),unit=normal(x.unit);
         const category=(x.sourceGroup||m.group)==='baby'?BAG:PARENT;
         const key=[category,kind,+!!x.buy,+!!x.reusable,+!!x.quantity,unit.replaceAll('%','%25').replaceAll('|','%7C'),name].join('|');
@@ -427,3 +428,52 @@ document.addEventListener('click', event=>{
 document.addEventListener('change', event=>{
   if (event.target.hasAttribute('data-meal-date')) selectMealDay(event.target.value);
 });
+
+const pantryGroups={
+ 'Essentials':['Salt','Black pepper','Butter','Olive oil','Cooking oil','Sugar','Vinegar','Lemon juice'],
+ 'Sauces & dips':['Tomato sauce','Mayonnaise','Mustard','Chutney','Braai sauce','Peri-peri sauce','Sweet chilli sauce','Soy sauce','Worcestershire sauce','Salad dressing','Pesto','Hot sauce'],
+ 'Spices & herbs':['Braai spice','Garlic','Paprika','Cinnamon','Mixed herbs','Curry powder','Chilli flakes','Rosemary','Oregano','Stock cubes'],
+ 'Spreads & extras':['Peanut butter','Jam','Honey','Syrup','Marmite','Margarine','Chocolate spread','Pickles']
+};
+function pantryCard(trip){
+ const count=(trip.items||[]).filter(i=>i.condiment).length;
+ return `<button class="menu-card pantry" data-action="condiments"><img src="groceries.png" alt=""><span><strong>Condiments</strong><small>${count?count+' in Food':'Choose for the trip'}</small></span>${icon('chevron')}</button>`;
+}
+function pantryForm(trip){
+ const selected=trip.items.filter(i=>i.condiment);
+ const names=new Set(selected.map(i=>ingredientText(i.name)));
+ const groups={...pantryGroups};
+ const known=Object.values(groups).flat().map(ingredientText);
+ const custom=selected.filter(i=>!known.includes(ingredientText(i.name)));
+ if(custom.length)groups['Your extras']=custom.map(i=>i.name);
+ const choices=Object.entries(groups).map(([title,options],index)=>`<details ${index===0?'open':''}><summary>${title}</summary><div class="spice-grid">${options.map(name=>`<label><input type="checkbox" name="spice" value="${escapeHtml(name)}" ${names.has(ingredientText(name))?'checked':''}>${escapeHtml(name)}</label>`).join('')}</div></details>`).join('');
+ const form=openForm('Condiments',`<p>Choose once for the whole trip. Find these in Packing → Food.</p><div class="pantry-options">${choices}</div><div class="custom-spices"></div><button type="button" class="button add-spice">+ Add condiment</button>`,values=>{
+   if(currentTrip()?.id!==trip.id)return;
+   const active=currentTrip();
+   const wanted=new Map();
+   for(const name of [...values.getAll('spice'),...values.getAll('custom')]){
+     if(name.trim())wanted.set(ingredientText(name),name.trim());
+   }
+   active.items=active.items.filter(i=>!i.condiment||!names.has(ingredientText(i.name))||wanted.has(ingredientText(i.name)));
+   for(const [key,name] of wanted){
+     if(active.items.some(i=>i.condiment&&ingredientText(i.name)===key))continue;
+     active.items.push({id:id(),name,heading:'Condiments',category:PARENT,condiment:true,quantity:1,timing:DAY,returnable:false,packed:false,needsBuying:false});
+   }
+   if(!active.guestAccess)reconcileGroceries(active);
+   finish('Food packing list updated.');
+ },{label:'Save to Food'});
+ const rows=form.querySelector('.custom-spices');
+ const add=form.querySelector('.add-spice');
+ add.onclick=()=>{
+   const row=document.createElement('div');
+   row.innerHTML='<input name="custom" maxlength="90" placeholder="Condiment name" aria-label="Condiment name"><button type="button" aria-label="Remove condiment">×</button>';
+   const input=row.querySelector('input');
+   row.querySelector('button').onclick=()=>{row.remove();add.focus()};
+   input.onkeydown=e=>{
+     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();add.click()}
+   };
+   rows.append(row);
+   input.focus();
+   rows.scrollTop=rows.scrollHeight;
+ };
+}
