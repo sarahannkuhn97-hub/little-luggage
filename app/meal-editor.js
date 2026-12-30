@@ -105,6 +105,10 @@ function mealForm(trip, seed) {
       if(confirm('Delete this dish and remove its contributions to your lists?'))commit(true);
     };
   }
+  function pantryNote(){
+    const names=currentTrip().items.filter(i=>i.condiment).map(i=>esc(i.name));
+    return names.length?`<div class="pantry-note"><strong>Condiments in Food</strong><br>${names.join(' · ')}</div>`:'';
+  }
   function review(){
     const section=(list,label,action)=>{
       const rows=draft[list].map((item,n)=>`<div class="meal-line">
@@ -117,6 +121,7 @@ function mealForm(trip, seed) {
     };
     const form=screen(esc(draft.name),`${/braai|barbecue|grill/i.test(draft.name)?'<img alt="" class="grill" src="meal-grill.png">':mealPicture(draft.name)}<div class="dish-subtitle">${mealTypes[draft.slot]}${draft.servings?' · Serves '+esc(draft.servings):''}${dates.length>1?' · '+dates.length+' days':''}</div>
       ${draft.prepared?'<p class="supply-card">Bring the prepared meal</p>':section('ingredients','Ingredients','Add ingredient')}
+      ${pantryNote()}
       ${section('supplies','Extra supplies','Add extra supply')}
       <small>Bring goes to Packing. Buy goes to trip Shopping.</small>`,primary('Save meal'),()=>commit(false),details);
     form.addEventListener('click',event=>{
@@ -148,16 +153,19 @@ function mealForm(trip, seed) {
         ingredientText(original.unit)===ingredientText(next.unit) && !!original.buy===next.buy &&
         !!original.reusable===next.reusable && !!original.quantity===!!next.quantity;
     if(unchanged && original.quantity!==next.quantity)return apply({...original,...next});
-    const matches=ingredientMatches(currentTrip(),draft,next);
-    if(!matches.length || next.reusable)return apply(unchanged?{...original,...next}:next);
-    const match=matches[0],{m,x}=match;
+    const matches=ingredientMatches(currentTrip(),draft,next,true);
+    const spice=currentTrip().items.find(i=>i.condiment&&ingredientText(i.name)===ingredientText(next.name));
+    if(!matches.length && !spice)return apply(unchanged?{...original,...next}:next);
+    const match=matches[0]||{m:{name:'Condiments'},x:{name:spice.name,buy:false,condimentId:spice.id},group:'family',share:'common'};
+    const {m,x}=match;
     const sameList=matches.filter(a=>!!a.x.buy===!!x.buy && a.group===match.group &&
       ingredientText(a.x.unit)===ingredientText(x.unit) && !!a.x.quantity===!!x.quantity);
     const portions=new Map();
     for(const a of sameList)portions.set(a.share,Math.max(portions.get(a.share)||0,a.x.quantity||1));
     const total=Math.round([...portions.values()].reduce((sum,n)=>sum+n,0)*1000)/1000;
     const amount=quantityText(total,x.unit);
-    const more=usePortion(next,match,true);
+    const different=!!next.unit && ingredientText(next.unit)!==ingredientText(x.unit) || next.quantity&&!x.quantity;
+    const more=different?{...next,extra:true,reusable:false}:{...usePortion(next,match,true),reusable:false,extra:true};
     const where=x.buy?'shopping':'packing';
     const extraLabel=(x.buy?'Buy ':'Pack ')+(more.quantity && (more.quantity!==1 || (x.unit && x.unit!=='loaf'))?quantityText(more.quantity,more.unit)+' more':'another '+(x.unit||'one'));
     const panel=document.createElement('dialog');
@@ -165,10 +173,10 @@ function mealForm(trip, seed) {
     panel.setAttribute('aria-labelledby','portion-title');
     panel.innerHTML=`<div class="meal-flow"><div class="duplicate-choice supply-card">
       <h3 id="portion-title">${esc(x.name)} is already on your ${where} list</h3>
-      <p>${esc(amount)} · ${esc(m.name)}${sameList.length>1?' + '+(sameList.length-1)+' more':''}<br>${mealPeople[m.group]} · ${mealTypes[m.slot]} · ${formatDate(m.date)}</p>
-      <p>Use the same amount or ${x.buy?'buy':'pack'} more?</p>
-      ${btn('same','Use existing '+esc(x.unit==='loaf'?'loaf':'amount'))}
-      ${btn('more',esc(extraLabel))}
+      <p>${m.slot?esc(amount)+' · '+esc(m.name)+' · '+mealTypes[m.slot]+' · '+formatDate(m.date):'Condiments · Food'}</p>
+      <p>Will you have enough for this meal?</p>
+      ${btn('same','Yes, use what I have')}
+      ${btn('more','No, '+esc(extraLabel.toLowerCase()))}
       ${next.buy!==!!x.buy?btn('separate',next.buy?'Buy separately':'Pack separately'):''}
       ${btn('cancel','Go back')}
     </div></div>`;
@@ -195,6 +203,7 @@ function mealForm(trip, seed) {
     let changed=false;
     const title=supply?'extra supply':'ingredient';
     const form=screen((item.id?'Edit ':'Add ')+title,`
+      ${supply?'':pantryNote()}
       <label>Item name${input('name',item.name,`required maxlength="90" placeholder="${supply?'e.g. Charcoal':'e.g. Oats'}"`)}</label>
       <div class="amount-fields">
         <label>Quantity${input('quantity',item.quantity,'type="number" inputmode="decimal" min="0.001" step="0.001" max="999999" placeholder="Optional"')}</label>
