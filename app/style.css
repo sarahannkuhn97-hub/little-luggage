@@ -596,3 +596,15 @@ html.pull-enabled { overscroll-behavior-y:contain }
   box-shadow:0 4px 14px #392f2336; font-weight:600; pointer-events:none; white-space:nowrap;
 }
 @media(prefers-reduced-motion:reduce) { #welcome { transition:none } }
+
+/* Keep sharing choices beside the person they affect. */
+.person-access, .invite-access, .guest-intro { padding:12px; border:1px solid var(--line); border-radius:16px; margin:8px 0; background:#faf9f0 }
+.person-access:has([name=traveller]:not(:checked)) .access-options,
+.access-options:has(option[value=full]:checked) .guest-fields,
+.invite-access:has(option[value=""]:checked) .guest-fields { display:none }
+.access-options, .guest-fields { display:grid; gap:8px; margin-top:8px; min-width:0 }
+.access-options select, .invite-access select { width:100%; min-width:0; max-width:100% }
+.guest-fields small, .guest-intro p { color:var(--muted); line-height:1.4 }
+.guest-intro .direction { justify-content:space-around }
+.guest-intro button { background:#e5eedb; color:var(--moss); border-radius:16px; padding:10px 14px; font-weight:700 }
+.pack-switch:has([data-pack-view]:only-child) { grid-template-columns:1fr }

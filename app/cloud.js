@@ -152,15 +152,23 @@ const cloud = (() => {
     },
     membership: async () => (await api('/rest/v1/ll_members?select=family_id,role,task_access&limit=1'))[0] ?? null,
     create: () => rpc('ll_create_family', {}),
-    async invite(email, name, allowTasks) {
+    async invite(email, name, allowTasks, guest) {
       const code = await rpc('ll_invite_email', { invite_email: email });
       if (name || allowTasks) {
         await rpc('ll_set_invite_options', { invite_code: code, member_name: name, allow_tasks: allowTasks });
       }
+      if (guest) await rpc('ll_link_guest', { invite_code:code, ...guest });
       return code;
     },
     join: code => rpc('ll_join', { invite_code: code }),
-    trips: family => api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),
+    async trips(family) {
+      const [full, guests] = await Promise.all([
+        api(`${tripsPath}?family_id=eq.${family}&select=id,revision,content`),
+        rpc('ll_guest_trips', {}),
+      ]);
+      // A role change between the two reads must never merge personal and shared lists.
+      return [...guests, ...full.filter(row => !guests.some(g => g.id === row.id))];
+    },
     tasks: family => api(`${tasksPath}?family_id=eq.${family}&order=due_on.asc.nullslast,created_at.asc,id.asc`),
     familyPeople: () => rpc('ll_family_people', {}),
     editFamilyPerson: (id, name, allowTasks) => rpc('ll_edit_family_person', {
@@ -186,6 +194,7 @@ const cloud = (() => {
       return rows[0];
     },
     async write(family, trip, revision) {
+      if (trip.guestAccess) return rpc('ll_save_guest', {trip:trip.id, expected:revision, payload:trip});
       const method = revision === undefined ? 'POST' : 'PATCH';
       const filter = `?id=eq.${encodeURIComponent(trip.id)}&family_id=eq.${family}&revision=eq.${revision}`;
       const body = { content: trip, revision: (revision ?? 0) + 1 };
@@ -225,9 +234,25 @@ function mergeTrip(base, local, remote) {
   merged.items = items(base.items, local.items, remote.items);
   if (local.meals || remote.meals) {
     merged.meals = items(base.meals, local.meals, remote.meals);
-    if (!same(local.meals, remote.meals)) reconcileGroceries(merged);
+    if (!merged.guestAccess && !same(local.meals, remote.meals)) reconcileGroceries(merged);
   }
   if (local.shopping || remote.shopping) merged.shopping = items(base.shopping, local.shopping, remote.shopping);
+  if (remote.sharedShopping) merged.sharedShopping = items(base.sharedShopping, local.sharedShopping, remote.sharedShopping);
+  // Only apply deliberate roster edits. A stale phone must not re-add a removed
+  // traveller while selecting someone else or promote a guest on a conflict.
+  if (base.travellers && local.travellers && remote.travellers && !remote.guestAccess) {
+    const full = new Set(remote.travellers);
+    merged.guests = {...remote.guests};
+    const role = (t,id) => t.travellers.includes(id) ? 'full' : t.guests?.[id];
+    for (const id of new Set([...base.travellers,...local.travellers,...Object.keys(base.guests || {}), ...Object.keys(local.guests || {})])) {
+      if (same(role(base,id),role(local,id)) || !same(role(base,id),role(remote,id))) continue;
+      if (local.travellers.includes(id)) full.add(id);
+      else full.delete(id);
+      if (local.guests?.[id]) merged.guests[id] = local.guests[id];
+      else delete merged.guests[id];
+    }
+    merged.travellers = [...full];
+  }
   merged.returnExcluded = [...new Set([...(remote.returnExcluded ?? []), ...(local.returnExcluded ?? [])])];
   if (local.returning || remote.returning) {
     merged.returning = items(base.returning ?? [], local.returning ?? [], remote.returning ?? []);

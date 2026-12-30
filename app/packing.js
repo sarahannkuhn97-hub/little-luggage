@@ -189,10 +189,14 @@ function persistPending() {
   localStorage.setItem(sharedKey + '-pending', JSON.stringify(pending));
 }
 
+function accessChanged(previous, next) {
+  return JSON.stringify(previous?.guestAccess) !== JSON.stringify(next?.guestAccess);
+}
+
 async function writeTrip(family, entry) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const latest = (await cloud.trips(family)).find(row => row.id === entry.local.id);
-    if (!latest && entry.base) return null; // Access was revoked while this device was offline.
+    if ((!latest && entry.base) || accessChanged(entry.local, latest?.content)) return null; // Access was revoked while this device was offline.
     const content = mergeTrip(entry.base, structuredClone(entry.local), latest?.content);
     refreshReturnItems(content);
     try {
@@ -252,6 +256,10 @@ function syncShared() {
     for (const id of baseline.keys()) if (!rows.some(row => row.id === id)) baseline.delete(id);
     const sharedTrips = rows.map(row => {
       baseline.set(row.id, row);
+      if (pending[row.id] && accessChanged(pending[row.id].local,row.content)) {
+        delete pending[row.id];
+        persistPending();
+      }
       return pending[row.id]?.local ?? row.content;
     });
     for (const [id, entry] of Object.entries(pending)) {
@@ -261,7 +269,15 @@ function syncShared() {
     if (JSON.stringify(data.trips) !== JSON.stringify(sharedTrips)) {
       const revoked = data.active && !sharedTrips.some(trip => trip.id === data.active);
       // Editing the screen must never mutate a saved revision or an in-flight write.
+      const changed = data.active && accessChanged(data.trips.find(t=>t.id===data.active),sharedTrips.find(t=>t.id===data.active));
       data.trips = structuredClone(sharedTrips);
+      if (changed && !revoked) {
+        if (editor.open) editor.close();
+        tripTasks = tripTasks.filter(task=>task.trip_id!==data.active);
+        selectPage('packing');
+        render();
+        notify('Your trip access changed.');
+      }
       if (revoked) {
         if (editor.open) editor.close();
         tripTasks = tripTasks.filter(task => sharedTrips.some(t => t.id === task.trip_id));
@@ -336,7 +352,9 @@ async function connectFamily() {
   try { pending = JSON.parse(localStorage.getItem(sharedKey + '-pending')) ?? {}; } catch { pending = {}; }
   if (rows) {
     for (const [id,entry] of Object.entries(pending)) {
-      if (!rows.some(row => row.id === id)) {
+      const latest = rows.find(row => row.id === id);
+      if (latest && accessChanged(entry.local,latest.content)) delete pending[id];
+      if (!latest) {
         if (entry.base || (entry.local.organiser && entry.local.organiser !== user)) delete pending[id];
         else if (!entry.local.organiser) Object.assign(entry.local, { organiser:user, travellers:[user] });
       }
@@ -409,11 +427,11 @@ function tripHome(){
  const mine=[], completed=[];
  const user=cloud.user();
  data.trips.filter(trip=>!trip.sample).sort((a,b)=>a.departure.localeCompare(b.departure)).forEach(t=>{
- const items=t.items.filter(i=>i.category!==TODO), n=items.filter(i=>i.packed).length;
+ const items=t.items.filter(i=>i.category!==TODO && (t.withBaby!==false || i.category!==BAG)), n=items.filter(i=>i.packed).length;
  const todo=t.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(t,i):null)).length;
  const included=!sharedKey || t.travellers?.includes(user);
  if (!included) return;
- const count=Array.isArray(t.travellers) ? t.travellers.length : 0;
+ const count=Array.isArray(t.travellers) && !t.guestAccess ? t.travellers.length + Object.keys(t.guests || {}).length : 0;
  const ended = (t.returnDate || t.departure) < homeDay;
  const cards = ended ? completed : mine;
  cards.push(`<button class="destination" data-trip="${escapeHtml(t.id)}">
@@ -457,7 +475,7 @@ function render(focus) {
   const firstTrip = page === 'packing' && !trip;
   const pages = { trips: tripHome, daily: shoppingPage, packing: () => packingPage(trip), todo: () => trip ? checklist(trip) : '<section class="card"><h1>To-do</h1><p>Create a trip to start your to-do list.</p></section>', shopping: shoppingPage, guides: () => guidesPage(trip), tasks: tasksPage, family: familyPage, account: accountPage, meals: () => mealsPage(trip) };
   const combined = page === 'todo' || page === 'tasks';
-  const switcher = combined ? `<div class="pack-switch todo-switch" role="group" aria-label="To-do views">
+  const switcher = combined && !trip?.guestAccess ? `<div class="pack-switch todo-switch" role="group" aria-label="To-do views">
     <button data-page="todo" aria-pressed="${page==='todo'}">Trip to-dos</button>
     <button data-page="tasks" aria-pressed="${page==='tasks'}">Tasks</button>
   </div>` : '';
@@ -499,6 +517,7 @@ function packingPage(trip) {
       <form class="card" id="first-trip">${tripFields()}<button class="button primary" type="submit">${icon('plus')} Create trip</button></form>
       ${data.trips.length ? tripList() : ''}</div>`;
   }
+  if (trip.guestAccess && trip.withBaby===undefined) return guestPackingChoice(trip);
   return `${checklist(trip)}
     ${mode !== 'back' && !trip.items.length && !trip.shopping?.length && savedChecklists().some(t => t.id !== trip.id)
       ? '<footer class="checklist-save"><button class="button" data-action="reuse">Use your checklist</button></footer>' : ''}
@@ -524,6 +543,7 @@ document.addEventListener('click',event=>{
  app.querySelector('[data-pack-view="'+packView+'"]').focus({preventScroll:true});
 });
 function checklist(trip) {
+ if (trip.withBaby===false) packView=PARENT;
  const remaining=trip.items.filter(i=>i.category===TODO&&!todoDone(i,i.assignedTo?checklistTaskItem(trip,i):null)).length;
   const returning = page === 'packing' && mode === 'back';
   const list = returning ? (trip.returning ?? []) : trip.items;
@@ -600,7 +620,7 @@ function checklist(trip) {
   </div><button class="button primary add-item" data-category="${packView}" data-action="add">${icon('plus')} Add</button></div>
   ${returning && !list.length ? '<p class="empty">Items marked to come home appear here once you pack them under Going away.</p>' : ''}
   <div class="pack-switch" role="group" aria-label="Packing list">
-  ${[BAG,PARENT].map(key=>{
+  ${(trip.withBaby===false?[PARENT]:[BAG,PARENT]).map(key=>{
     const items = packingItems.filter(item => item.category === key);
     const packed = items.filter(item => returning ? item.home : item.packed).length;
     return `<button type="button" data-pack-view="${key}" aria-pressed="${packView===key}">${categories[key]} <span>${packed} of ${items.length} packed</span></button>`;
@@ -636,9 +656,10 @@ function shoppingSelection() {
 function shoppingPage() {
   const { list, trip, shops } = shoppingSelection();
   if (page !== 'daily') {
-    return `<section class="card shopping-card" aria-label="Trip shopping list">
+    return `<div class="stack">${trip?.guestAccess ? sharedShopping(trip) : ''}<section class="card shopping-card" aria-label="Trip shopping list">
+      ${trip?.guestAccess ? '<h2>My shopping</h2><small>Only you can see these items.</small>' : ''}
       ${trip ? shoppingList(trip, trip) : '<button class="button" data-page="trips">Choose a trip</button>'}
-    </section>`;
+    </section></div>`;
   }
   return `<h1 class="page-title">Daily shopping</h1><section class="card shopping-card subpage">
     <div class="shop-toolbar"><div class="shopping-picker">
@@ -721,6 +742,7 @@ function shoppingItemForm(itemId) {
   };
   const form = openForm(item ? 'Edit shopping item' : 'Add shopping item', `
     <label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required></label>
+    ${opened.trip && !opened.trip.guestAccess ? `<label class="check"><input type="checkbox" name="food" ${item?.food?"checked":""}> Food · share with food guests</label>` : ""}
     <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${item?.quantity ?? 1}" required></label>`, (values, form) => {
     const name = values.get('name').trim();
     const selection = latestSelection();
@@ -731,6 +753,7 @@ function shoppingItemForm(itemId) {
       return;
     }
     const entry = existing ?? { id: id(), bought: false };
+    if (selection.trip && !selection.trip.guestAccess) entry.food=values.has('food');
     Object.assign(entry, { name, quantity: Number(values.get('quantity')) });
     if (!existing) (selection.list.shopping ??= []).push(entry);
     if (saveShopping(selection, null, 'shop-' + entry.id)) {
@@ -934,6 +957,7 @@ function familyPage() {
       ${membership.role === 'owner' ? `<details class="invite-panel" ${accountMessage && !inviteLink ? 'open':''}><summary>${icon('plus')} Invite a family member</summary>
         <form class="list-foot" data-account="invite">${email}
         <label>Name <small>Optional</small><input name="memberName" maxlength="50" placeholder="e.g. Darren"></label>
+        ${inviteTripField()}
         ${familyTaskPermissionField()}
         <button class="button" type="submit">Create invite</button></form></details>` : ''}
       ${inviteLink ? `<div class="list-foot"><p class="muted">Share this one-time link with your family member. It’s valid for one hour and works after they confirm their email.</p>
@@ -1079,7 +1103,9 @@ app.addEventListener('submit', event => {
         break;
       }
       case 'invite': {
-        const code = await cloud.invite(accountEmail(values.get('email')), values.get('memberName').trim(), values.has('taskAccess'));
+        const trip = values.get('guestTrip');
+        const code = await cloud.invite(accountEmail(values.get('email')), values.get('memberName').trim(), values.has('taskAccess'),
+          trip ? {trip,...guestSettings(values,'invite')} : null);
         inviteLink = cloud.landing + '#' + new URLSearchParams({ join: code });
         break;
       }
@@ -1151,7 +1177,7 @@ function saveChecklistForm(trip) {
 
 function packingSuggestions(trip) {
   const guideItems = trip.type === 'hospital' ? HOSPITAL : [...TRAVEL, ...(AGES[trip.age] ?? AGES.other).items];
-  return guideItems.map(itemFromGuide);
+  return guideItems.map(itemFromGuide).filter(item=>trip.withBaby!==false || item.category!==BAG);
 }
 
 function continueSharedNote(trip) {
@@ -1178,6 +1204,7 @@ function missingChecklistRows(trip, rows) {
     existing.set(name, (existing.get(name) ?? 0) + 1);
   }
   return rows.filter(row => {
+    if (trip.withBaby===false && row.section==='baby') return false;
     const name = key(row);
     const count = existing.get(name);
     if (!count) return true;
@@ -1273,7 +1300,7 @@ function useChecklist(trip, backToAdd, fromReturn = false) {
 
   function review(source) {
     const saved = checklistContent(source);
-    const rows = checklistRows(saved);
+    const rows = checklistRows(saved).filter(row=>trip.withBaby!==false || row.section!==BAG);
     const missing = new Set(missingChecklistRows(target() ?? trip, rows));
     const existing = rows.length - missing.size;
     const hint = !missing.size ? 'Everything on this checklist is already on your trip.'
@@ -1380,9 +1407,10 @@ function bindTripForm(form) {
   bindExtras(form);
   const update = () => {
     const hospital = form.elements.type.value === 'hospital';
-    form.querySelector('[data-age]').hidden = hospital;
+    form.querySelector('[data-age]').hidden = hospital || !form.elements.withBaby.checked;
     form.querySelector('[data-departure-label]').textContent = hospital ? 'Due date' : 'Departure date';
   };
+  form.elements.withBaby.onchange = update;
   form.elements.type.onchange = update;
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
   update();
@@ -1411,7 +1439,15 @@ function datesForm(trip, startReturn = false) {
     if (!startReturn) {
       const extras = form.readExtras(values);
       if (!extras) return;
+      const previous = trip;
       trip = data.trips.find(entry => entry.id === trip.id);
+      if (trip && (trip.guestAccess || JSON.stringify(previous.guests || {})!==JSON.stringify(trip.guests || {}) ||
+          JSON.stringify(previous.travellers)!==JSON.stringify(trip.travellers))) {
+        editor.close();
+        render();
+        notify('Travellers changed. Reopen Edit trip to check access.');
+        return;
+      }
       if (!trip) {
         editor.close();
         render();
@@ -1460,7 +1496,8 @@ function itemForm(trip, itemId, defaultCategory = BAG, returning = mode === 'bac
   if (!list) return;
   const item = list.find(entry => entry.id === itemId);
   const assigned = !returning && item?.assignedTo;
-  const groups = returning ? { baby: categories.baby, parent: categories.parent } : categories;
+  const groups = returning ? { baby: categories.baby, parent: categories.parent } : {...categories};
+  if (trip.withBaby===false) delete groups.baby;
   const body = `<label>Item name<input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required ${assigned ? 'readonly' : ''}></label>
     <div class="columns"><label>Category<select name="category" ${assigned ? 'disabled' : ''}>${selectOptions(groups, item?.category ?? defaultCategory)}</select></label>
       <label>Quantity<input name="quantity" type="number" min="1" max="999" value="${escapeHtml(item?.quantity ?? 1)}" required></label></div>
@@ -1618,9 +1655,15 @@ app.addEventListener('click', event => {
     if (page === 'tasks') syncTasks();
     if (page === 'family' && membership?.role === 'owner') familyPeople(true).catch(() => {});
   }
+  if (next.baby && trip?.guestAccess) {
+    trip.withBaby=next.baby==='yes';
+    packView=trip.withBaby?BAG:PARENT;
+    finish('Packing preferences saved.');
+    return;
+  }
   if (next.mode) {
     if (next.mode === 'back') {
-      if (trip.returnDate) showReturnList(trip);
+      if (trip.returnDate || trip.guestAccess) showReturnList(trip);
       else datesForm(trip, true);
     } else {
       mode = 'out';
@@ -1645,7 +1688,19 @@ app.addEventListener('click', event => {
   if (next.action === 'assign-tasks') assignTasksForm(button);
   if (next.action === 'task-notifications') window.LittleLuggagePush?.toggle(button);
   if (next.action === 'guide-new') tripForm(guide);
-  if (next.action === 'dates') datesForm(trip);
+  if (next.action === 'dates') {
+    if (trip.guestAccess) {
+      openForm('My packing', `<label class="check"><input type="checkbox" name="baby" ${trip.withBaby?'checked':''}> Travelling with a baby</label>
+        <small>Turning this off hides your baby items and keeps them saved.</small>`, values=>{
+        const active=currentTrip();
+        if (active?.guestAccess && active.id===trip.id) {
+          active.withBaby=values.has('baby');
+          packView=active.withBaby?BAG:PARENT;
+          finish('Packing preferences saved.');
+        }
+      });
+    } else datesForm(trip);
+  }
   if (next.action === 'add') openQuickAdd(trip, next.category);
   if (next.action === 'toggle-heading') {
     const key = headingKey(trip, page !== 'todo' && mode === 'back', next.category, next.heading);
@@ -1727,6 +1782,11 @@ app.addEventListener('change', event => {
   if (event.target.hasAttribute('data-shopping-shop')) {
     selectedShop = event.target.value;
     render('shopping-shop');
+    return;
+  }
+  if (event.target.dataset.sharedBuy) {
+    const item=currentTrip()?.sharedShopping?.find(i=>i.id===event.target.dataset.sharedBuy);
+    if (item) { item.bought=event.target.checked; finish(); }
     return;
   }
   const { item: itemId, buyItem } = event.target.dataset;

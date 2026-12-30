@@ -47,9 +47,10 @@ function tripExtras(trip = {}) {
     <div class="cover-grid">${choices.map(([label, src]) => `<button type="button" data-cover="${label}" aria-pressed="${tripPicture(trip.cover) === src}"><img src="${src}" alt="">${label}</button>`).join('')}
     <label class="pick-photo">${icon('plus')} Photo<input type="file" accept="image/*" aria-label="Choose your own photo"></label></div>
     <small role="status" data-photo-status></small></fieldset>
+    <label class="check"><input type="checkbox" name="withBaby" ${trip.withBaby!==false?'checked':''}> Include Baby in the main packing list</label>
     ${mealOptions(trip)}
     <fieldset class="trip-extra"><legend>Who’s going?</legend>
-    <div data-people></div><small>${membership ? 'Only the organiser and selected travellers can see this trip. Newly added travellers with notifications enabled get a phone alert.' : 'Saved on this device. Set up Family from Home to choose other travellers and sync trips.'}</small></fieldset>`;
+    <div data-people></div><small>${membership ? 'Only the organiser and selected travellers can see this trip. Guests use their own packing, to-dos and shopping. Full access shares all trip lists.' : 'Saved on this device. Set up Family from Home to choose other travellers and sync trips.'}</small></fieldset>`;
 }
 
 async function thumbnail(file, width = 360, height = 324) {
@@ -121,8 +122,15 @@ function bindExtras(form, trip = {}) {
       const organiser = trip.organiser || user;
       roster.innerHTML = people.map(person => {
         const id = person.user_id;
-        const checked = id === organiser || trip.travellers?.includes(id);
-        return `<label class="check"><input type="checkbox" name="traveller" value="${escapeHtml(id)}" ${checked?'checked':''} ${id===organiser?'disabled':''}>${id===user?'You':escapeHtml(familyPersonName(person))}</label>`;
+        if (id===organiser) return '<p>You · Organiser</p>';
+        const full = trip.travellers?.includes(id);
+        const guest = trip.guests?.[id];
+        return `<div class="person-access">
+          <label class="check"><input type="checkbox" name="traveller" value="${escapeHtml(id)}" ${full||guest?'checked':''}>${escapeHtml(familyPersonName(person))}</label>
+          <div class="access-options">
+            <label>Trip access<select name="role-${id}">${selectOptions({guest:'Guest · private lists',full:'Full access · all trip lists'},full?'full':'guest')}</select></label>
+            ${guestFields(id,guest)}
+          </div></div>`;
       }).join('') + (others.length ? '' : '<small>Invite someone from Home → Family to add them here.</small>');
       ready = people.some(person => person.user_id === user);
     }).catch(() => { roster.textContent = 'Family unavailable. Reconnect to edit travellers.'; });
@@ -133,12 +141,58 @@ function bindExtras(form, trip = {}) {
       status.textContent = 'Please reopen the trip form after your account finishes loading.';
       return null;
     }
-    const extras = { cover, mealGroups: values.getAll('mealGroup') };
+    const extras = { cover, withBaby:values.has('withBaby'), mealGroups: values.getAll('mealGroup') };
     if (key && !trip.id) Object.assign(extras, { organiser:user, travellers:[user] });
     if (ready && canManageTasks()) {
       extras.organiser = trip.organiser || user;
-      extras.travellers = [...new Set([extras.organiser, ...values.getAll('traveller')])];
+      extras.travellers = [extras.organiser];
+      extras.guests = {};
+      for (const id of values.getAll('traveller')) {
+        if (values.get('role-'+id)==='full') extras.travellers.push(id);
+        else extras.guests[id] = guestSettings(values,id);
+      }
     }
     return extras;
   };
+}
+
+function guestFields(key,options={shopping:'food',meals:true}) {
+  return `<div class="guest-fields">
+    <label>Shared shopping<select name="shopping-${key}">${selectOptions({food:'Food only',all:'All trip shopping',none:'None'},options.shopping)}</select></label>
+    <small>Food includes meal groceries, items under Groceries and purchases marked Food. Ticks are shared.</small>
+    <label class="check"><input type="checkbox" name="meals-${key}" ${options.meals?'checked':''}> View and edit planned meals</label>
+    <small>When meal planning is on, guests can change meals and their ingredients.</small>
+  </div>`;
+}
+
+function guestSettings(values,key) {
+  return {shopping:values.get('shopping-'+key),meals:values.has('meals-'+key)};
+}
+
+function inviteTripField() {
+  const trips = data.trips.filter(t=>t.organiser===cloud.user() && !t.sample);
+  if (!trips.length) return '';
+  return `<div class="invite-access"><label>Invite as a guest on<select name="guestTrip">
+    <option value="">Family only · no trips</option>
+    ${trips.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} · ${escapeHtml(datesLabel(t))}</option>`).join('')}
+  </select></label>${guestFields('invite')}</div>`;
+}
+
+function guestPackingChoice(trip) {
+  return `<section class="card guest-intro"><h2>Who are you packing for?</h2>
+    <p>Your packing, to-dos and personal shopping are private. Use the pencil to change this later.</p>
+    <div class="direction"><button data-baby="no" aria-pressed="${trip.withBaby===false}">Just me</button>
+    <button data-baby="yes" aria-pressed="${trip.withBaby===true}">With a baby</button></div></section>`;
+}
+
+function sharedShopping(trip) {
+  if (!trip.guestAccess || trip.guestAccess.shopping==='none') return '';
+  const rows = trip.sharedShopping || [];
+  const row = x => `<li class="item ${x.bought?'checked':''}"><label>
+    <input type="checkbox" data-shared-buy="${escapeHtml(x.id)}" ${x.bought?'checked':''}>
+    <span class="item-name">${x.quantity>1?escapeHtml(x.quantity)+' × ':''}${escapeHtml(x.name)}</span></label></li>`;
+  return `<section class="card"><h2>Shared ${trip.guestAccess.shopping==='food'?'food ':''}shopping</h2>
+    <small>Ticking an item marks it bought for everyone.</small>
+    ${rows.length?`<ul class="items">${rows.filter(x=>!x.bought).map(row).join('')}</ul>`:'<p>No shared items yet.</p>'}
+    ${completedList('shared:'+trip.id,'Bought',rows.filter(x=>x.bought).map(row),'shopping-bought')}</section>`;
 }

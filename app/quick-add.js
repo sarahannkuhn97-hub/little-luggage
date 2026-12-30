@@ -216,7 +216,9 @@ function openQuickAdd(trip, category, notes = '') {
 }
 
 function quickGroups(state) {
-  return state.returning ? { baby: categories.baby, parent: categories.parent } : categories;
+  const groups = state.returning ? { baby: categories.baby, parent: categories.parent } : {...categories};
+  if (activeQuickTrip(state)?.withBaby===false) delete groups.baby;
+  return groups;
 }
 
 function activeQuickTrip(state) {
@@ -254,7 +256,7 @@ function renderQuickTab(state) {
           <input type="checkbox" aria-label="Include item ${index + 1}" data-field="selected" ${entry.selected ? 'checked' : ''}>
           <div><input type="text" maxlength="100" aria-label="Item ${index + 1} name" data-field="name" value="${escapeHtml(entry.name)}">
           <div class="review-fields"><select aria-label="Item ${index + 1} category" data-field="category">
-            ${selectOptions(groups, entry.category in groups ? entry.category : BAG)}</select>
+            ${selectOptions(groups, entry.category in groups ? entry.category : (groups.baby ? BAG : PARENT))}</select>
             <label>Qty <input type="number" min="1" max="999" data-field="quantity" value="${entry.quantity}"></label></div></div>
         </div>`).join('')}</div>`;
   } else {
@@ -315,7 +317,7 @@ function addQuickItems(state) {
   let count = 0;
   for (const draft of selectedQuickEntries(state)) {
     const match = lookupPacking(draft.name, draft.category);
-    const category = draft.category in quickGroups(state) ? draft.category : BAG;
+    const category = draft.category in quickGroups(state) ? draft.category : (quickGroups(state).baby ? BAG : PARENT);
     const heading = category === (draft.originalCategory ?? draft.category) ? draft.heading
       : match?.category === category ? match.heading : '';
     const entry = {

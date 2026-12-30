@@ -94,13 +94,13 @@ function mealsPage(trip) {
       }).join('')}</div></section>`;
   }).join('');
   return `<div class="meal-page">
-    <div class="meal-title"><h2>${icon('meals')}Meal Plan</h2><button class="button" data-action="dates">${icon('edit')}Edit plan</button></div>
+    <div class="meal-title"><h2>${icon('meals')}Meal Plan</h2>${trip.guestAccess?'':`<button class="button" data-action="dates">${icon('edit')}Edit plan</button>`}</div>
     <div class="meal-day"><button class="icon-button" aria-label="Previous day" data-day="${shift(date,-1)}" ${date===start?'disabled':''}>${icon('chevron')}</button>
       <label>${icon('calendar')} ${formatDate(date,{weekday:'long',day:'2-digit',month:'short'})}
         <input type="date" aria-label="Choose meal date" data-meal-date min="${start}" max="${end}" value="${date}"></label>
       <button class="icon-button" aria-label="Next day" data-day="${shift(date,1)}" ${date===end?'disabled':''}>${icon('chevron')}</button></div>
     <div class="day-strip">${days.join('')}</div>
-    ${!trip.returnDate?'<button class="text-button" data-action="dates">Add a return date to plan more days</button>':''}
+    ${!trip.guestAccess && !trip.returnDate?'<button class="text-button" data-action="dates">Add a return date to plan more days</button>':''}
     ${sections}
     ${outside.length?`<details class="card"><summary>Outside your trip dates (${outside.length})</summary>${outside.map(m=>`<button class="button list-foot" data-date="${escapeHtml(m.date)}" data-group="${escapeHtml(m.group)}" data-slot="${escapeHtml(m.slot)}">${escapeHtml(m.date)} · ${escapeHtml(m.name)}</button>`).join('')}</details>`:''}
     </div>`;
@@ -134,7 +134,7 @@ function updateMeal(trip, key, replacement, dates = replacement ? [replacement.d
       trip.meals.push({...replacement,id,date:day,ingredients:replacement.ingredients.map(i=>({...i}))});
     }
   }
-  reconcileGroceries(trip);
+  if (!trip.guestAccess) reconcileGroceries(trip);
   return true;
 }
 
@@ -244,11 +244,11 @@ function mealForm(trip, {date,group,slot}) {
       <label class="check"><input type="radio" name="method" value="ready" ${prepared?'checked':''}>Pre-packed meal</label>
       <label class="check"><input type="radio" name="method" value="ingredients" ${prepared?'':'checked'}>Ingredients</label>
     </fieldset>
-    <div data-ingredients><p class="muted">Pack adds it to Groceries. Buy also adds it to trip shopping.</p>
+    <div data-ingredients><p class="muted">${trip.guestAccess?'Pack adds it to the organiser’s groceries. Buy also adds it to shared trip shopping.':'Pack adds it to Groceries. Buy also adds it to trip shopping.'}</p>
       <div data-lines>${(meal?.ingredients?.length?meal.ingredients:[{}]).map(ingredientLine).join('')}</div>
       <button class="button" type="button" data-more>${icon('plus')} Add ingredient</button>
     </div>
-    <small data-ready>The meal will appear under Groceries in ${categories[group==='baby'?BAG:PARENT]}.</small>
+    <small data-ready>${trip.guestAccess?'The meal goes on the organiser’s packing list.':`The meal will appear under Groceries in ${categories[group==='baby'?BAG:PARENT]}.`}</small>
     <p role="status" class="task-form-message"></p>`, values=>{
       const name = values.get('dish').trim();
       const prepared = values.get('method')==='ready';

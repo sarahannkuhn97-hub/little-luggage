@@ -114,6 +114,7 @@ function refreshChecklistTaskRows() {
 }
 
 function todoAssignmentField() {
+  if (currentTrip()?.guestAccess) return '';
   if (!canManageTasks()) return '';
   return `<div class="todo-assignment" data-todo-assignment hidden>
     <label for="todo-assignee">Assign to</label>

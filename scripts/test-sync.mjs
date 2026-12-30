@@ -98,3 +98,18 @@ finish({...task,completed:true});
 await saving;
 assert.equal(ctx.taskCount(),0);
 console.log('PASS assigned task stays checked during redraw');
+
+const roster = {...trip,travellers:['me','darren'],guests:{mum:{shopping:'food',meals:true}}};
+const edited = {...roster,travellers:[...roster.travellers,'brother']};
+const latest = {...roster,travellers:['me'],guests:{mum:{shopping:'none',meals:false}}};
+const mergedRoster = ctx.mergeTrip(roster,edited,latest);
+assert.equal(mergedRoster.travellers.join(','),'me,brother');
+assert.equal(mergedRoster.guests.mum.shopping,'none');
+const personal = {...trip,guestAccess:{shopping:'food',meals:true},sharedShopping:[{id:'1',bought:false}]};
+assert.equal(ctx.accessChanged(personal,trip),true);
+assert.equal(ctx.accessChanged(trip,personal),true);
+const combined = ctx.mergeTrip(personal,{...personal,sharedShopping:[{id:'1',bought:true}]},
+  {...personal,sharedShopping:[...personal.sharedShopping,{id:'2',bought:false}]});
+assert.equal(combined.sharedShopping.length,2);
+assert.equal(combined.sharedShopping[0].bought,true);
+console.log('PASS concurrent roster, guest transitions and shared shopping');
