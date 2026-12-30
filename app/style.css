@@ -1193,3 +1193,17 @@ dialog.portion-dialog{width:min(92%,420px);height:fit-content;max-height:90dvh;b
 .todo-line input[type=checkbox]:checked:after{content:"";width:10px;height:5px;border:solid white;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
 .todo-line input[type=checkbox]:disabled{opacity:.56}
 @media(forced-colors:active){.todo-line input[type=checkbox]{appearance:auto}}
+
+.planner .meal-download{display:flex;align-items:center;justify-content:center;gap:10px;background:#315b36;color:white;border-radius:26px;margin:14px auto 0;min-height:46px;padding:0 24px}
+.meal-file{display:grid;gap:10px;padding:20px}
+.meal-file h2,.meal-file p{margin:0 0 4px}
+.meal-file .button{justify-content:center;text-decoration:none}
+.meal-file [hidden],#print-meals{display:none}
+@media print{
+  @page{size:A4 portrait;margin:0}
+  html:has(#print-meals),body:has(#print-meals){display:block!important;height:auto!important;overflow:visible!important;background:white!important;margin:0!important;padding:0!important}
+  body:has(#print-meals)>:not(#print-meals),body:has(#print-meals) dialog::backdrop{display:none!important}
+  #print-meals{display:block!important}
+  #print-meals>svg{display:block;position:static;width:100%;height:auto;max-height:296mm;break-inside:avoid}
+  #print-meals>svg+svg{break-before:page}
+}

@@ -219,6 +219,7 @@ function mealsPage(trip) {
     ${mealDateControl(trip)}
     <div class="meal-stack">${group?slots:cards+pantryCard(trip)}</div>
     ${outside.length && !group?`<details><summary>Outside your trip dates (${outside.length})</summary>${outside.map(m=>`<button class="button" data-dish="${escapeHtml(m.id)}">${escapeHtml(m.date)} · ${escapeHtml(m.name)}</button>`).join('')}</details>`:''}
+    ${group?'':'<button type="button" class="button primary meal-download" data-meal-pdf><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 15v6h18v-6"/></svg> Download PDF</button>'}
     <div class="meal-land" aria-hidden="true">${group==='baby'?art('bear'):group?art('island'):''}</div>
   </div>`;
 }
