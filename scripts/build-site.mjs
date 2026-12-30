@@ -9,7 +9,7 @@ const webFiles = [
   'manifest.webmanifest', 'install.js', 'push.js', 'service-worker.js',
   'icons/boy-and-suitcase-oat-192.png', 'icons/boy-and-suitcase-oat-512.png', 'icons/boy-and-suitcase-oat-maskable-512.png',
 ];
-const appFiles = ['index.html', 'style.css', 'loading.js', 'suitcase-friends.jpg', 'cloud.js', 'guides.js', 'tasks.js', 'trip-options.js', 'meals.js', 'meal-editor.js', 'packing.js', 'quick-add.js', 'suitcase.webp','todo-bear.png','bags.png','concept.png','coast.png'];
+const appFiles = ['index.html', 'style.css', 'loading.js', 'suitcase-friends.jpg', 'cloud.js', 'guides.js', 'tasks.js', 'trip-options.js', 'meals.js', 'meal-editor.js', 'packing.js', 'quick-add.js', 'suitcase.webp','todo-bear.png','bags.png','concept.png','coast.png','groceries.png'];
 appFiles.push(...(await readdir(join(root, 'app'))).filter(file=>/^meal-[a-z-]+\.(png|jpg)$/.test(file)).sort());
 const files = new Map(await Promise.all(
   [...appFiles.map(file => ['app', file]), ...webFiles.map(file => ['web', file])]
