@@ -1465,6 +1465,67 @@ function useChecklist(trip, backToAdd, fromReturn = false) {
 }
 
 
+function bindCalendar(form) {
+  const start=form.elements.departure, end=form.elements.returnDate;
+  const panel=document.createElement('div');
+  panel.className='date-panel';
+  panel.hidden=true;
+  start.closest('.columns').after(panel);
+  let field, month;
+  function close(){
+    panel.hidden=true;
+    for(const el of [start,end])el.removeAttribute('data-picking');
+  }
+  function show(el){
+    close();
+    field=el;
+    month=new Date((el.value || start.value || calendarDate())+'T12:00:00');
+    month.setDate(1);
+    panel.hidden=false;
+    el.setAttribute('data-picking','');
+    draw();
+    panel.scrollIntoView({block:'nearest'});
+  }
+  function draw(){
+    const first=(month.getDay()+6)%7;
+    const days=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
+    panel.innerHTML=`<div class="cal-head"><strong>${field===end?'Return date':'Departure date'}</strong><button type="button" data-close-cal>${field===end&&!end.required?'Skip':'Close'}</button></div>
+      <div class="cal-head"><button type="button" data-turn="-1" aria-label="Previous month">‹</button>
+      <strong aria-live="polite">${month.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</strong>
+      <button type="button" data-turn="1" aria-label="Next month">›</button></div>
+      <div class="cal-grid">${['M','T','W','T','F','S','S'].map(d=>`<small>${d}</small>`).join('')}
+      ${Array.from({length:days},(_,i)=>{
+        const iso=shift(calendarDate(month),i);
+        return `<button type="button" data-day="${iso}" aria-label="${formatDate(iso,{day:'numeric',month:'long',year:'numeric'})}" aria-pressed="${iso===field.value}" ${i===0?`style="grid-column:${first+1}"`:''} ${field===end&&iso<start.value?'disabled':''}>${i+1}</button>`;
+      }).join('')}</div>`;
+  }
+  panel.onclick=e=>{
+    e.stopPropagation();const b=e.target.closest('button');
+    if(!b)return;
+    if(b.dataset.turn){month.setMonth(month.getMonth()+Number(b.dataset.turn));draw();return}
+    if(b.hasAttribute('data-close-cal')){if(field===end&&!end.required)end.value='';close();return}
+    field.value=b.dataset.day;
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  for(const el of [start,end]){
+    el.onclick=e=>{e.preventDefault();show(el)};
+    el.addEventListener('keydown',e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();show(el)}
+    });
+  }
+  start.addEventListener('change',()=>{
+    if(!start.value||start.value.slice(0,4)< '1000')return;
+    if(end.value && end.value<start.value)end.value='';
+    if(form.elements.type.value==='travel')show(end);
+    else close();
+  });
+  end.addEventListener('change',close);
+  form.addEventListener('click',e=>{
+    if(!panel.hidden&&!panel.contains(e.target)&&!e.target.closest('.date-panel,.columns'))close();
+  });
+  form.elements.type.addEventListener('change',close);
+}
+
 function tripFields(template) {
   const hospital = template === 'hospital';
   const offerSaved = savedChecklists().length > 0;
@@ -1473,8 +1534,8 @@ function tripFields(template) {
   return `
   <label>Trip name<input name="name" maxlength="70" placeholder="e.g. Weekend with Granny" required value="${hospital ? 'Hospital bag' : ''}"></label>
   <label>Trip type<select name="type">${selectOptions({ travel: 'Travel', hospital: 'Hospital bag' }, hospital ? 'hospital' : 'travel')}</select></label>${dates}
-  <label data-age>Baby’s age on the trip<select name="age">${selectOptions(Object.fromEntries(Object.entries(AGES).map(([key, age]) => [key, age.label])), AGES[template] ? template : '1')}</select></label>
-  ${offerSaved ? '<p class="muted">Choose a saved checklist or packing suggestions after creating your trip.</p>' :
+  <section class="baby-block">${babyChoice()}<label data-age>Baby’s age on the trip<select name="age">${selectOptions(Object.fromEntries(Object.entries(AGES).map(([key, age]) => [key, age.label])), AGES[template] ? template : '1')}</select></label>
+  </section>${offerSaved ? '<p class="muted">Choose a saved checklist or packing suggestions after creating your trip.</p>' :
     '<label class="check"><input name="starter" type="checkbox" checked> Add packing suggestions</label>'}${tripExtras()}`;
 }
 
@@ -1502,16 +1563,18 @@ function createTrip(values, form) {
 function bindTripForm(form) {
   bindSubmit(form, createTrip);
   bindExtras(form);
+
   const update = () => {
     const hospital = form.elements.type.value === 'hospital';
-    form.querySelector('[data-age]').hidden = hospital || !form.elements.withBaby.checked;
+    form.querySelector('[data-age]').hidden = hospital || form.elements.withBaby.value !== 'Yes';
     form.querySelector('[data-departure-label]').textContent = hospital ? 'Due date' : 'Departure date';
   };
-  form.elements.withBaby.onchange = update;
+  form.querySelectorAll('[name=withBaby]').forEach(input=>input.onchange=update);
   form.elements.type.onchange = update;
   form.elements.name.oninput = () => form.elements.name.setCustomValidity('');
   update();
   dateLimits(form);
+  bindCalendar(form);
 }
 
 function tripForm(template) {

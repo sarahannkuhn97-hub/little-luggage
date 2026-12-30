@@ -28,14 +28,7 @@ const QUICK_GROUPS = [
     ['Snuggle Roo baby carrier', 'Snuggleroo|Snuggle Roo|Snuggle Roo carrier'], ['Infant car seat', 'Car seat'],
   ]],
   [BAG, 'Play', EARLY, [['Seat rocker', 'Rocker'], 'Play gym', 'Books']],
-  [PARENT, 'Toiletries and care', NIGHT, [
-    'Vitamins', ['Hair straightener', 'Straightener'], 'Hairdryer', ['Hairbrush', 'Brush'], ['Breast pads', '', 1, false],
-    'Toiletries', ['Hair ties', 'Hairties|Hair elastics'], 'Brufen and Panado',
-  ]],
-  [PARENT, 'Comfort and travel', EARLY, [
-    ['Water for the road', 'Water for road|Water', 1, false], ['Biltong', '', 1, false], 'Pillows',
-    'Umbrella', 'Laundry bag', ['Chargers', 'Charger|Phone charger'], 'Jacket', 'Hot water bottle',
-  ]],
+  ...parentGroups.map(([heading,timing,basics,extras])=>[PARENT,heading,timing,[...basics,...extras].map(name=>name==='Snacks'?[name,'',1,false]:name)]),
   [TODO, 'Before you leave', DAY, [['Fill up the car', 'Fill up car|Fill the car']]],
 ];
 

@@ -7,6 +7,16 @@ const EARLY = 'early';
 const NIGHT = 'night';
 const DAY = 'day';
 
+const parentGroups = [
+  ['Clothes', EARLY, ['Underwear','Socks','Tops','Trousers or shorts','Sleepwear','Comfortable shoes','Jacket or jersey'], ['Swimwear','Sandals','Raincoat','Smart outfit','Workout clothes','Sun hat']],
+  ['Toiletries and care', NIGHT, ['Toothbrush','Toothpaste','Deodorant','Hairbrush or comb','Personal medication'], ['Shampoo','Conditioner','Body wash','Moisturiser','Sunscreen','Razor','Period products','Glasses','Contact lenses','Lens solution','Towel']],
+  ['Documents and essentials', DAY, ['ID','Wallet','Keys'], ['Passport','Travel tickets','Booking confirmations','Travel insurance details','Driving licence','Cash']],
+  ['Electronics', DAY, ['Phone','Phone charger'], ['Power bank','Headphones','Travel adapter','Laptop','Laptop charger']],
+  ['Comfort and travel', NIGHT, ['Water bottle'], ['Snacks','Sunglasses','Day bag','Laundry bag','Umbrella','Book','Travel pillow','Earplugs','Sleep mask']]
+];
+const parentOptions = parentGroups.flatMap(([heading,timing,basics,extras])=>
+  [...basics,...extras].map(name=>[name,PARENT,timing,'',name!=='Snacks',heading]));
+const basicParentNames = new Set(parentGroups.flatMap(group=>group[2]));
 const TRAVEL = [
   ['Nappies', BAG, NIGHT, 'Use your usual daily count × travel days, plus spares. Keep a few in the day bag.', false, 'Nappy changes'],
   ['Wipes and changing mat', BAG, NIGHT, 'Keep a small change kit where you can reach it.', true, 'Nappy changes'],
@@ -21,12 +31,7 @@ const TRAVEL = [
   ['Infant car seat', BAG, DAY, 'If travelling by car, fit the appropriate rear-facing seat before leaving.', true, 'Out and about'],
   ['Pram or baby carrier', BAG, DAY, 'Choose what suits your transport and destination.', true, 'Out and about'],
   ['Baby’s clinic card or health booklet', BAG, EARLY, 'Keep it with your travel documents.', true, 'Health and documents'],
-  ['Clothes and spare top', PARENT, EARLY, 'Keep a fresh top handy for spills.', true, 'Clothes'],
-  ['Toiletries and essentials', PARENT, NIGHT, 'Leave the things you still need in a small grab bag.', true, 'Toiletries and care'],
-  ['Phone, charger and power bank', PARENT, DAY, '', true, 'Documents and essentials'],
-  ['Water bottle and snacks', PARENT, DAY, '', true, 'Comfort and travel'],
-  ['Prescription medicines', PARENT, DAY, 'Bring your usual supply and keep it accessible.', true, 'Toiletries and care'],
-  ['IDs, booking details and wallet', PARENT, NIGHT, '', true, 'Documents and essentials'],
+  ...parentOptions.filter(row=>basicParentNames.has(row[0])),
   ['Confirm baby’s sleep setup at your destination', TODO, EARLY, '', true, 'At your destination'],
   ['Check feeding and cleaning facilities', TODO, EARLY, '', true, 'At your destination'],
   ['Check airline and carry-on rules if flying', TODO, EARLY, '', true, 'Travel checks'],
