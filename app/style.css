@@ -1078,3 +1078,46 @@ dialog.portion-dialog{width:min(92%,420px);height:fit-content;max-height:90dvh;b
 .atlas.row-1 img{margin-top:-100%}
 .atlas.row-2 img{margin-top:-200%}
 .atlas.row-3 img{margin-top:-300%}
+.daily-home main{padding:12px 16px calc(96px + env(safe-area-inset-bottom))}
+.daily-plan.planner{gap:15px;min-height:0}
+.daily-plan .holiday{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:9px 16px;background-size:100% 100%,auto 100%}
+.daily-picker{position:relative;display:flex;align-items:center;min-height:48px;margin:0;cursor:pointer}
+.daily-picker strong{display:flex;align-items:center;gap:7px;color:var(--ink);max-width:85%;overflow-wrap:anywhere}
+.daily-picker svg{transform:rotate(90deg);width:19px}
+.daily-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.daily-picker:focus-within{outline:2px solid var(--moss);border-radius:10px}
+.daily-plan .holiday button,.daily-card header button{display:flex;align-items:center;gap:4px;font-weight:650;justify-self:start;padding:0;color:var(--moss)}
+.daily-plan .holiday button{font-size:15px;min-height:44px;margin-top:-6px}
+.daily-plan .holiday button svg,.daily-card header svg{width:19px}
+.daily-plan .meal-script{font-size:2.15rem}
+.daily-card{background:#fffdf9;border:2px solid #fffdf8;border-radius:22px;box-shadow:var(--lift);overflow:hidden}
+.daily-card header,.daily-card summary{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 13px 9px 17px;background:linear-gradient(115deg,#f6f6e9,#e8eed9)}
+.daily-card header button{background:linear-gradient(#426e35,#2b5322);color:white;padding:0 14px 0 10px;border-radius:28px;white-space:nowrap;font-size:15px}
+.daily-card h2,.daily-card summary{font:700 21px/1.2 Georgia,serif;margin:0;letter-spacing:-.02em}
+.daily-card .items{padding:0 8px 0 15px;margin:0}
+.daily-card .item{min-height:54px;padding:0;align-items:center}
+.daily-card .item label{align-items:center;min-height:50px;gap:12px;font-size:17px}
+.daily-card .icon-button{min-width:46px;display:grid;place-items:center;color:var(--moss);padding:0}
+.daily-card .icon-button svg{width:18px}
+.daily-card input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:#315b36}
+.recently-bought{margin-top:15px;background:linear-gradient(115deg,#fff8ec,#fff1d6)}
+.daily-card summary{background:transparent;min-height:52px;cursor:pointer}
+.daily-card summary::-webkit-details-marker{display:none}
+.daily-card[open] summary svg{transform:rotate(90deg)}
+.recently-bought p,.daily-note{font-size:13px;color:#606552}
+.recently-bought p{margin:-3px 15px 6px}
+.recently-bought .item-name{text-decoration:line-through;color:#6b6c5c}
+.daily-note{text-align:center}
+@media(max-width:350px){.daily-card h2{font-size:18px}.daily-card header{padding-inline:10px}}
+.daily-plan #shopping-list details.recently-bought>summary{padding:10px 16px;font:700 21px/1.2 Georgia,serif;min-height:51px;color:#243d29}
+.daily-plan #shopping-list .item-name{font-weight:500}
+.daily-plan #shopping-list .item input[type=checkbox]{border:1.8px solid #476340;border-radius:6px}
+.daily-plan .grocery-hero{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(100deg,#fffaf1,#faefd9);border:2px solid white;box-shadow:var(--lift);border-radius:22px;padding:0 4px 0 16px;overflow:hidden}
+.grocery-hero img{width:42%;height:106px;object-fit:contain;mix-blend-mode:multiply}
+.daily-plan .grocery-hero h1{font-size:clamp(25px,8vw,2.12rem);white-space:nowrap}
+.daily-plan .shop-choice{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.shop-choice .daily-picker{flex:1;min-width:0;border-radius:24px;background:#fffdf8;box-shadow:var(--lift);padding:0 15px}
+.shop-choice .daily-picker strong{max-width:100%;font:700 17px/1.25 Georgia,serif;display:flex;width:100%;justify-content:space-between}
+.daily-plan .shop-choice button{display:flex;align-items:center;gap:4px;color:#315b36;font-weight:650;flex:none;font-size:15px}
+.shop-choice button svg{width:18px}
+.grocery-hero img{filter:brightness(1.07);mask-image:radial-gradient(ellipse 52% 48% at center,black 66%,transparent 100%)}

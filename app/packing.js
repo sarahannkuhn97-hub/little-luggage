@@ -690,10 +690,46 @@ function dailyShoppingKey() {
   return `little-luggage-daily-shopping-${cloud.user() ?? 'local'}`;
 }
 
+const boughtLifetime = 60 * 60 * 1000;
+let dailyExpiryTimer;
+function refreshPurchases(shops,key,now=Date.now()) {
+  let next=Infinity,changed=false;
+  for(const shop of shops){
+    if(!Array.isArray(shop.shopping))continue;
+    shop.shopping=shop.shopping.filter(item=>{
+      if(!item.bought)return true;
+      if(!Number.isFinite(item.boughtAt)){
+        item.boughtAt=now;
+        changed=true;
+      }
+      const remaining=item.boughtAt+boughtLifetime-now;
+      if(remaining<=0){changed=true;return false}
+      next=Math.min(next,remaining);
+      return true;
+    });
+  }
+  if(changed){
+    try{localStorage.setItem(key,JSON.stringify(shops))}
+    catch{notify('Could not save the updated shopping list.')}
+  }
+  clearTimeout(dailyExpiryTimer);
+  if(Number.isFinite(next)) dailyExpiryTimer=setTimeout(()=>{
+    if(key!==dailyShoppingKey())return;
+    loadShops(key);
+    if(page==='daily'&&!editor.open)render();
+  },Math.min(next,boughtLifetime));
+  return shops;
+}
+function refreshDailyView(){
+  if(page==='daily'&&!editor.open&&!document.hidden)render();
+}
+document.addEventListener('visibilitychange',refreshDailyView);
+editor.addEventListener('close',refreshDailyView);
+
 function loadShops(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(saved) && saved.length) return saved;
+    if (Array.isArray(saved) && saved.length) return refreshPurchases(saved,key);
   } catch {}
   return [['checkers', 'Checkers'], ['pick-n-pay', 'Pick n Pay'], ['clicks', 'Clicks'], ['dis-chem', 'Dis-Chem']]
     .map(([id, name]) => ({ id, name, shopping: [] }));
@@ -717,13 +753,19 @@ function shoppingPage() {
       ${trip ? shoppingList(trip, trip) : '<button class="button" data-page="trips">Choose a trip</button>'}
     </section></div>`;
   }
-  return `<h1 class="page-title">Daily shopping</h1><section class="card shopping-card subpage">
-    <div class="shop-toolbar"><div class="shopping-picker">
-      <label for="shopping-shop">Shop</label><select id="shopping-shop" data-shopping-shop>
-        ${shops.map(shop => `<option value="${escapeHtml(shop.id)}" ${shop.id === list.id ? 'selected' : ''}>${escapeHtml(shop.name)}</option>`).join('')}
-      </select></div>
-      <button type="button" class="button" data-action="add-shop">${icon('plus')} Add shop</button></div>
-    <p class="muted daily-shopping-note">Daily lists are saved on this device.</p>${shoppingList(list)}</section>`;
+  return `<section class="planner daily-plan">
+    <header class="grocery-hero"><h1 class="meal-script">Daily Shop</h1><img src="groceries.png" alt=""></header>
+    <div class="shop-choice">
+      <label class="daily-picker"><strong>${escapeHtml(list.name)} ${icon('chevron')}</strong>
+        <select aria-label="Choose shop" id="shopping-shop" data-shopping-shop>
+          ${shops.map(shop=>`<option value="${escapeHtml(shop.id)}" ${shop.id===list.id?'selected':''}>${escapeHtml(shop.name)}</option>`).join('')}
+        </select>
+      </label>
+      <button data-action="add-shop">${icon('plus')} Add shop</button>
+    </div>
+    ${shoppingList(list)}
+    <small class="daily-note">Saved on this device</small>
+  </section>`;
 }
 function shoppingList(list, trip) {
   const entries = [
@@ -740,6 +782,22 @@ function shoppingList(list, trip) {
       <span class="item-name">${item.sources ? requirementLabel(item) : item.quantity > 1 ? `${item.quantity} × ${name}` : name}</span></label>
       <button type="button" class="icon-button" ${standalone ? 'data-edit-shopping' : 'data-edit'}="${itemId}" aria-label="Edit shopping item ${name}">${icon('edit')}</button></li>`;
   };
+  if(!trip){
+    return `<div id="shopping-list" data-check-group="shopping">
+      <section class="daily-card">
+        <header><h2>To buy (${pendingItems.length})</h2>
+          <button data-action="add-shopping">${icon('plus')} Add item</button>
+        </header>
+        ${pendingItems.length?`<ul class="items shopping-pending">${pendingItems.map(row).join('')}</ul>`:
+        `<p class="empty">${entries.length?'Everything bought!':'Tap Add item to start your list.'}</p>`}
+      </section>
+      ${boughtItems.length?`<details class="daily-card recently-bought" open>
+        <summary id="shopping-bought-toggle">Bought (${boughtItems.length}) ${icon('chevron')}</summary>
+        <p>Each item clears an hour after you tick it.</p>
+        <ul class="items">${boughtItems.map(row).join('')}</ul>
+      </details>`:''}
+    </div>`;
+  }
   return `<section class="check-group" id="shopping-list" data-check-group="shopping" aria-label="Shopping list">
     <div class="group-header"><p class="shopping-count">${entries.length ? `${pendingItems.length} to buy` : 'No items yet'}</p>
       <button class="button shopping-add" type="button" data-action="add-shopping" aria-label="Add shopping item">${icon('plus')} Add item</button></div>
@@ -2017,6 +2075,10 @@ app.addEventListener('change', event => {
       ?? selection.list?.shopping?.find(entry => entry.id === buyItem);
     if (item) {
       item.bought = event.target.checked;
+      if(!selection.trip){
+        if(item.bought)item.boughtAt=Date.now();
+        else delete item.boughtAt;
+      }
       if(item.sources)item.doneQuantity=item.bought?item.quantity:0;
       const focus = item.bought
         ? app.querySelector('.shopping-pending [data-buy-item]:not(:checked)')?.id ?? 'shopping-bought-toggle'
