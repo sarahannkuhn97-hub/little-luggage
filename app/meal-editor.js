@@ -14,6 +14,7 @@ function mealForm(trip, seed) {
   }
   let dates=[draft.date], dirty=false, busy=false, saved=false;
   const copies=new Map();
+  const pendingSpices=new Map();
   const box=document.createElement('dialog');
   box.className='meal-dialog';
   box.setAttribute('aria-labelledby','meal-heading');
@@ -106,9 +107,19 @@ function mealForm(trip, seed) {
     };
   }
   function pantryNote(){
-    const names=currentTrip().items.filter(i=>i.condiment).map(i=>esc(i.name));
-    return names.length?`<div class="pantry-note"><strong>Condiments in Food</strong><br>${names.join(' · ')}</div>`:'';
+    const names=currentTrip().items.filter(i=>i.condiment && i.kind!=='supply').map(i=>esc(i.name));
+    const waiting=[...pendingSpices.values()].map(i=>`<div>${esc(i.name)} · ${i.buy?'Buy':'Bring'} <button type="button" data-undo-spice="${esc(i.id)}" aria-label="Remove ${esc(i.name)} from Self-catering">×</button></div>`).join('');
+    return names.length||waiting?`<div class="pantry-note"><details><summary>Self-catering · ${names.length} food item${names.length===1?'':'s'}</summary>${names.join(' · ')}</details>
+      ${waiting?'<strong>When you save this meal</strong>'+waiting:''}</div>`:'';
+
   }
+  box.addEventListener('click',e=>{
+    const remove=e.target.closest('[data-undo-spice]');
+    if(!remove)return;
+    pendingSpices.delete(remove.dataset.undoSpice);
+    remove.parentElement.remove();
+    dirty=true;
+  });
   function review(){
     const section=(list,label,action)=>{
       const rows=draft[list].map((item,n)=>`<div class="meal-line">
@@ -141,7 +152,47 @@ function mealForm(trip, seed) {
     });
   }
 
-  function chooseIngredient(next,n,original){
+  function chooseIngredient(next,n,original,skipCondiment=false){
+    const items=currentTrip().items;
+    const condiment=condimentName(next.name,items.filter(i=>i.kind!=='supply'));
+    const isStaple=['Tea & coffee','Breakfast & spreads','Your extras'].includes(pantrySection(condiment));
+    if(condiment && !skipCondiment && original && (!original.id || ingredientText(original.name)!==ingredientText(next.name))){
+      const existing=items.find(i=>i.condiment&&ingredientText(i.name)===ingredientText(condiment));
+      const queued=[...pendingSpices.values()].find(i=>ingredientText(i.name)===ingredientText(condiment));
+      const already=existing||queued;
+      const needBuy=next.buy && !(existing?.needsBuying||queued?.buy);
+      const panel=document.createElement('dialog');
+      panel.className='meal-dialog portion-dialog';
+      panel.setAttribute('aria-labelledby','condiment-title');
+      panel.innerHTML=`<div class="meal-flow"><div class="duplicate-choice supply-card">
+        <h3 id="condiment-title">${esc(condiment)} is ${already?'already in Self-catering':isStaple?'a self-catering item':'a condiment'}</h3>
+        <p>${already?'Use it for the whole trip instead of listing it in this meal?':'Add it to Self-catering instead of this meal?'}</p>
+        <p>${needBuy?'It will also go on your shopping list.':'You’ll find it in Packing → Food.'}</p>
+        ${btn('yes',already?'Yes, use this item':'Yes, add to Self-catering')}
+        ${btn('no','Keep in this meal')}
+        ${btn('back','Go back')}
+      </div></div>`;
+      box.append(panel);
+      panel.oncancel=e=>e.stopPropagation();
+      panel.onclose=()=>panel.remove();
+      panel.onclick=e=>{
+        e.stopPropagation();
+        const op=e.target.closest('button')?.dataset.step;
+        if(!op)return;
+        panel.close();
+        if(op==='back')return;
+        if(op==='no')return chooseIngredient(next,n,original,true);
+        if(!already||needBuy){
+          const key=queued?.id||existing?.id||id();
+          pendingSpices.set(key,{...next,name:condiment,id:key});
+        }
+        if(n!==undefined)draft.ingredients.splice(Number(n),1);
+        dirty=true;
+        review();
+      };
+      panel.showModal();
+      return;
+    }
     next=breadEntry(next);
     const apply=value=>{
       if(n===undefined)draft.ingredients.push(value);
@@ -154,9 +205,9 @@ function mealForm(trip, seed) {
         !!original.reusable===next.reusable && !!original.quantity===!!next.quantity;
     if(unchanged && original.quantity!==next.quantity)return apply({...original,...next});
     const matches=ingredientMatches(currentTrip(),draft,next,true);
-    const spice=currentTrip().items.find(i=>i.condiment&&ingredientText(i.name)===ingredientText(next.name));
+    const spice=!skipCondiment && currentTrip().items.find(i=>i.condiment&&ingredientText(i.name)===ingredientText(next.name));
     if(!matches.length && !spice)return apply(unchanged?{...original,...next}:next);
-    const match=matches[0]||{m:{name:'Condiments'},x:{name:spice.name,buy:false,condimentId:spice.id},group:'family',share:'common'};
+    const match=matches[0]||{m:{name:'Self-catering'},x:{name:spice.name,buy:false,condimentId:spice.id},group:'family',share:'common'};
     const {m,x}=match;
     const sameList=matches.filter(a=>!!a.x.buy===!!x.buy && a.group===match.group &&
       ingredientText(a.x.unit)===ingredientText(x.unit) && !!a.x.quantity===!!x.quantity);
@@ -173,7 +224,7 @@ function mealForm(trip, seed) {
     panel.setAttribute('aria-labelledby','portion-title');
     panel.innerHTML=`<div class="meal-flow"><div class="duplicate-choice supply-card">
       <h3 id="portion-title">${esc(x.name)} is already on your ${where} list</h3>
-      <p>${m.slot?esc(amount)+' · '+esc(m.name)+' · '+mealTypes[m.slot]+' · '+formatDate(m.date):'Condiments · Food'}</p>
+      <p>${m.slot?esc(amount)+' · '+esc(m.name)+' · '+mealTypes[m.slot]+' · '+formatDate(m.date):'Self-catering · Food'}</p>
       <p>Will you have enough for this meal?</p>
       ${btn('same','Yes, use what I have')}
       ${btn('more','No, '+esc(extraLabel.toLowerCase()))}
@@ -240,7 +291,7 @@ function mealForm(trip, seed) {
       return {...structuredClone(draft),date,id:index?copies.get(date):draft.id,ingredients:draft.prepared?[]:structuredClone(draft.ingredients)};
     });
     try {
-      const counts=await saveDishes({trip,account,previous,versions});
+      const counts=await saveDishes({trip,account,previous,versions,condiments:removing?[]:[...pendingSpices.values()]});
       if(!box.open)return;
       saved=true;
       selectPage('meals');
@@ -263,7 +314,7 @@ function mealForm(trip, seed) {
   details();
 }
 
-async function saveDishes({trip,account,previous,versions}) {
+async function saveDishes({trip,account,previous,versions,condiments=[]}) {
   const same=()=>account===sharedKey && currentTrip()?.id===trip.id;
   if(!same()) throw new Error('Reopen this trip before saving.');
   if(account){
@@ -283,15 +334,23 @@ async function saveDishes({trip,account,previous,versions}) {
   // Postgres JSONB can reorder keys. A response lost after commit is a successful retry.
   const canonical=value=>JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
     ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
-  if(versions.length ? versions.every(v=>canonical(meals.find(m=>m.id===v.id))===canonical(v)) : previous && !existing)
+  const pantrySaved=condiments.every(c=>active.items.some(i=>i.condiment &&
+    ingredientText(i.name)===ingredientText(c.name) && (!c.buy||i.needsBuying)));
+  if(pantrySaved && (versions.length ? versions.every(v=>canonical(meals.find(m=>m.id===v.id))===canonical(v)) : previous && !existing))
     return requirementChanges(trip,active);
   if(canonical(existing)!==canonical(previous||undefined) ||
     versions.some(v=>v.id!==previous?.id && meals.some(m=>m.id===v.id)))
     throw new Error('This dish changed. Reopen the plan to see the latest version.');
   const ids=new Set(versions.map(m=>m.id));
   next.meals=meals.filter(m=>m.id!==previous?.id&&!ids.has(m.id)).concat(versions);
+  if(condiments.length)applyCondiments(next,condiments);
   if(!next.guestAccess)reconcileGroceries(next);
   const counts=requirementChanges(active,next);
+  for(const c of condiments){
+    const old=active.items.find(i=>i.condiment&&ingredientText(i.name)===ingredientText(c.name));
+    if(!old)counts.pack++;
+    if(c.buy&&!old?.needsBuying)counts.shop++;
+  }
   if(account){
     const body=JSON.stringify(next);
     if(new TextEncoder().encode(body).length>256000)throw new Error('Trip too large. Reduce the number of repeat dates.');

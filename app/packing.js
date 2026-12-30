@@ -648,7 +648,7 @@ function checklist(trip) {
         done.push(item);
         continue;
       }
-      const label = packingHeading(item);
+      const label = item.condiment ? pantrySection(item.name) : packingHeading(item);
       const key = label.toLowerCase();
       if (!headings.has(key)) headings.set(key, { label, entries: [] });
       headings.get(key).entries.push(item);
@@ -2084,7 +2084,7 @@ app.addEventListener('click', event => {
       });
     } else datesForm(trip);
   }
-  if(next.action==='condiments'||(next.category==='food'&&['add','add-under-heading'].includes(next.action)))return pantryForm(trip);
+  if(next.action==='condiments'||(next.category==='food'&&['add','add-under-heading'].includes(next.action)))return pantryForm(trip,next.heading);
   if (next.action === 'add') openQuickAdd(trip, next.category, '', next.category===TODO?'Before you leave':'');
   if (next.action === 'toggle-heading') {
     const key = headingKey(trip, page === 'packing' && mode === 'back', next.category, next.heading);

@@ -198,9 +198,8 @@ function mealsPage(trip) {
   const outside=meals.filter(m=>m.date<start || m.date>end);
   const art=(key)=>`<img alt="" src="meal-${key}.png">`;
   const cards=groups.map(key=>{
-    const count=new Set(day.filter(m=>m.group===key).map(m=>m.slot)).size;
     return `<button class="menu-card ${key}" data-open-group="${key}">
-      ${art(key)}<span><strong>${mealPeople[key]} meals</strong><small>${count} of 3 meals planned</small></span>${icon('chevron')}</button>`;
+      ${art(key)}<span><strong>${mealPeople[key]} meals</strong></span>${icon('chevron')}</button>`;
   }).join('');
   const slots=Object.entries(mealTypes).map(([slot,label])=>{
     const dishes=day.filter(m=>m.group===group && m.slot===slot);
@@ -430,25 +429,84 @@ document.addEventListener('change', event=>{
   if (event.target.hasAttribute('data-meal-date')) selectMealDay(event.target.value);
 });
 
+// Keep the existing condiment flag so previously packed items keep their IDs and status.
 const pantryGroups={
- 'Essentials':['Salt','Black pepper','Butter','Olive oil','Cooking oil','Sugar','Vinegar','Lemon juice'],
- 'Sauces & dips':['Tomato sauce','Mayonnaise','Mustard','Chutney','Braai sauce','Peri-peri sauce','Sweet chilli sauce','Soy sauce','Worcestershire sauce','Salad dressing','Pesto','Hot sauce'],
- 'Spices & herbs':['Braai spice','Garlic','Paprika','Cinnamon','Mixed herbs','Curry powder','Chilli flakes','Rosemary','Oregano','Stock cubes'],
- 'Spreads & extras':['Peanut butter','Jam','Honey','Syrup','Marmite','Margarine','Chocolate spread','Pickles']
+ 'Tea & coffee':['Tea','Coffee','Sugar','Milk','Rooibos','Herbal tea','Coffee pods','Ground coffee','Instant coffee','Hot chocolate','Sweetener','Coffee creamer','Long-life milk','Oat milk'],
+ 'Cooking essentials':['Salt','Black pepper','Butter','Olive oil','Cooking oil','Vinegar','Lemon juice','Flour','Baking powder','Cornflour','Baking soda','Stock cubes'],
+ 'Breakfast & spreads':['Bread','Eggs','Oats','Cereal','Rusks','Granola','Yoghurt','Peanut butter','Jam','Honey','Syrup','Marmite','Margarine','Chocolate spread'],
+ 'Condiments & sauces':['Pickles','Tomato sauce','Mayonnaise','Mustard','Chutney','Braai sauce','Peri-peri sauce','Sweet chilli sauce','Soy sauce','Worcestershire sauce','Salad dressing','Pesto','Hot sauce'],
+ 'Spices & herbs':['Braai spice','Garlic','Paprika','Cinnamon','Mixed herbs','Curry powder','Chilli flakes','Rosemary','Oregano','Cumin','Turmeric','Garlic powder','Basil','Parsley','Bay leaves','Steak spice','Chicken spice'],
+ 'Pantry staples':['Rice','Pasta','Pap','Couscous','Noodles','Wraps','Tinned tomatoes','Baked beans','Tinned tuna','Chickpeas','Soup','Pasta sauce','Crackers'],
+ 'Fridge & fresh food':['Cheese','Cold meats','Bacon','Chicken','Mince','Fruit','Salad leaves','Tomatoes','Cucumber','Potatoes','Carrots','Onions','Avocados'],
+ 'Drinks & snacks':['Drinking water','Sparkling water','Juice','Squash','Cold drinks','Ice','Biltong','Nuts','Dried fruit','Biscuits','Chips','Popcorn','Snack bars'],
+ 'Braai supplies':['Charcoal','Braai wood','Briquettes','Firelighters','Matches','Lighter','Braai grid','Braai tongs','Skewers','Braai dish','Grid brush'],
+ 'Cooking & serving':['Sharp knife','Chopping board','Vegetable peeler','Tin opener','Bottle opener','Corkscrew','Scissors','Spatula','Serving spoon','Mixing bowl','Colander','Grater','Frying pan','Pot','Baking tray','Oven gloves','Coffee plunger','Coffee filters','Travel mugs','Water bottles','Plates','Bowls','Cutlery'],
+ 'Storage & leftovers':['Foil','Cling wrap','Baking paper','Zip-lock bags','Food containers','Cooler box','Ice packs','Bag clips','Lunch boxes'],
+ 'Cleaning & laundry':['Dishwashing liquid','Dishwasher tablets','Sponge','Pot scourer','Dishcloths','Tea towels','Paper towels','Bin bags','Hand soap','Surface cleaner','Laundry detergent','Pegs','Laundry bag'],
+ 'Household extras':['Toilet paper','Tissues','Serviettes','Beach towels','Bath towels','Bedding','Torch','Batteries','Power bank','Plug adaptor','Extension lead','Insect repellent']
 };
+// Match complete names only. For example, pepper steak is a dish, not pepper.
+function condimentName(name,items=[]){
+ const key=ingredientText(name);
+ const aliases={
+   'pepper':'Black pepper','ground pepper':'Black pepper','ground black pepper':'Black pepper',
+   'sea salt':'Salt','table salt':'Salt','coarse salt':'Salt','mayo':'Mayonnaise',
+   'ketchup':'Tomato sauce','tomato ketchup':'Tomato sauce','oil':'Cooking oil',
+   'extra virgin olive oil':'Olive oil','soya sauce':'Soy sauce','peri peri sauce':'Peri-peri sauce',
+   'bbq sauce':'Braai sauce','barbecue sauce':'Braai sauce'
+ };
+ // Ordinary recipe ingredients (bread, eggs, etc.) retain the usual duplicate dialog.
+ const known=['Condiments & sauces','Spices & herbs'].flatMap(group=>pantryGroups[group]).concat(
+   ['Salt','Black pepper','Butter','Olive oil','Cooking oil','Vinegar','Lemon juice','Stock cubes',
+    'Tea','Coffee','Sugar','Rooibos','Honey','Syrup','Jam','Peanut butter','Margarine','Marmite','Chocolate spread',
+    'White pepper','Coriander','Thyme','Cayenne pepper','Chilli powder','Mixed spice','Dijon mustard','Balsamic vinegar','Garlic salt','Onion powder']);
+ return items.find(i=>i.condiment&&ingredientText(i.name)===key)?.name ||
+   (Object.hasOwn(aliases,key)?aliases[key]:known.find(n=>ingredientText(n)===key));
+}
+
+function pantrySection(name){
+ const key=ingredientText(name);
+ return Object.keys(pantryGroups).find(section=>pantryGroups[section].some(n=>ingredientText(n)===key)) || 'Your extras';
+}
+function pantrySupply(section){
+ return ['Braai supplies','Cooking & serving','Storage & leftovers','Cleaning & laundry','Household extras'].includes(section);
+}
+function applyCondiments(trip,choices){
+ for(const item of choices){
+   const existing=trip.items.find(i=>i.condiment&&ingredientText(i.name)===ingredientText(item.name));
+   if(existing){
+     if(item.buy && !existing.needsBuying){existing.needsBuying=true;existing.bought=false;if(existing.kind!=='supply')existing.food=true}
+     continue;
+   }
+   const heading=pantrySection(item.name);
+   const supply=pantrySupply(heading);
+   trip.items.push({id:item.id,name:item.name,heading,category:PARENT,food:!supply,
+     ...(supply?{kind:'supply'}:{}),
+     condiment:true,quantity:item.quantity||1,unit:item.unit||'',measured:!!item.quantity,
+     timing:DAY,returnable:(heading==='Cooking & serving' && item.name!=='Coffee filters') ||
+       ['Braai grid','Braai tongs','Braai dish','Grid brush','Food containers','Cooler box','Ice packs','Bag clips','Lunch boxes','Tea towels','Dishcloths','Pegs','Laundry bag','Beach towels','Bath towels','Bedding','Torch','Power bank','Plug adaptor','Extension lead'].includes(item.name),
+     packed:false,needsBuying:!!item.buy,bought:false});
+ }
+}
 function pantryCard(trip){
  const count=(trip.items||[]).filter(i=>i.condiment).length;
- return `<button class="menu-card pantry" data-action="condiments"><img src="groceries.png" alt=""><span><strong>Condiments</strong><small>${count?count+' in Food':'Choose for the trip'}</small></span>${icon('chevron')}</button>`;
+ return `<button class="menu-card pantry" data-action="condiments"><img src="groceries.png" alt=""><span><strong>Self-catering</strong><small>${count?count+' selected · Packing → Food':'Tea, coffee, condiments & more'}</small></span>${icon('chevron')}</button>`;
 }
-function pantryForm(trip){
+function pantryForm(trip,openSection){
  const selected=trip.items.filter(i=>i.condiment);
  const names=new Set(selected.map(i=>ingredientText(i.name)));
  const groups={...pantryGroups};
  const known=Object.values(groups).flat().map(ingredientText);
  const custom=selected.filter(i=>!known.includes(ingredientText(i.name)));
  if(custom.length)groups['Your extras']=custom.map(i=>i.name);
- const choices=Object.entries(groups).map(([title,options],index)=>`<details ${index===0?'open':''}><summary>${title}</summary><div class="spice-grid">${options.map(name=>`<label><input type="checkbox" name="spice" value="${escapeHtml(name)}" ${names.has(ingredientText(name))?'checked':''}>${escapeHtml(name)}</label>`).join('')}</div></details>`).join('');
- const form=openForm('Condiments',`<p>Choose once for the whole trip. Find these in Packing → Food.</p><div class="pantry-options">${choices}</div><div class="custom-spices"></div><button type="button" class="button add-spice">+ Add condiment</button>`,values=>{
+ const choices=Object.entries(groups).map(([title,options])=>`<details ${title===openSection?'open':''}>
+   <summary><span>${escapeHtml(title)}</span><small></small>${icon('chevron')}</summary>
+   <div class="spice-grid">${options.map(name=>`<label><input type="checkbox" name="spice" value="${escapeHtml(name)}" ${names.has(ingredientText(name))?'checked':''}><span>${escapeHtml(name)}</span></label>`).join('')}</div>
+ </details>`).join('');
+ const form=openForm('Self-catering',`<p class="pantry-intro" tabindex="-1" autofocus>Choose what to bring. Check what your accommodation provides first.</p>
+   <input type="search" aria-label="Search self-catering items" placeholder="Search tea, salt, dishcloths…">
+   <div class="pantry-options">${choices}<p hidden class="no-pantry">No matches. Add your own item below.</p></div>
+   <div class="custom-spices"></div><button type="button" class="button add-spice">+ Add your own item</button>`,values=>{
    if(currentTrip()?.id!==trip.id)return;
    const active=currentTrip();
    const wanted=new Map();
@@ -456,24 +514,58 @@ function pantryForm(trip){
      if(name.trim())wanted.set(ingredientText(name),name.trim());
    }
    active.items=active.items.filter(i=>!i.condiment||!names.has(ingredientText(i.name))||wanted.has(ingredientText(i.name)));
-   for(const [key,name] of wanted){
-     if(active.items.some(i=>i.condiment&&ingredientText(i.name)===key))continue;
-     active.items.push({id:id(),name,heading:'Condiments',category:PARENT,condiment:true,quantity:1,timing:DAY,returnable:false,packed:false,needsBuying:false});
-   }
+   const added=[...wanted].filter(([key])=>!names.has(key)).map(([,name])=>({id:id(),name,buy:false}));
+   applyCondiments(active,added);
    if(!active.guestAccess)reconcileGroceries(active);
+   refreshReturnItems(active);
    finish('Food packing list updated.');
  },{label:'Save to Food'});
+ const area=form.querySelector('.pantry-options');
+ const search=form.querySelector('[type=search]');
+ const sections=[...area.querySelectorAll('details')];
+ const priorOpen=new Map();
+ let searching=false;
+ function refreshCounts(){
+   for(const section of sections){
+     const n=section.querySelectorAll(':checked').length;
+     section.querySelector('summary small').textContent=n?String(n):'';
+   }
+ }
+ area.onchange=refreshCounts;
+ refreshCounts();
+ search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+ search.oninput=()=>{
+   const key=ingredientText(search.value);
+   for(const section of sections){
+     if(!searching)priorOpen.set(section,section.open);
+     const whole=ingredientText(section.querySelector('summary span').textContent).includes(key);
+     for(const label of section.querySelectorAll('label')){
+       label.hidden=!whole&&!ingredientText(label.textContent).includes(key);
+     }
+     section.hidden=!section.querySelector('label:not([hidden])');
+     section.open=key?!section.hidden:priorOpen.get(section);
+   }
+   searching=!!key;
+   area.querySelector('.no-pantry').hidden=sections.some(section=>!section.hidden);
+   area.scrollTop=0;
+ };
+ if(openSection)area.querySelector('[open]')?.scrollIntoView({block:'nearest'});
  const rows=form.querySelector('.custom-spices');
  const add=form.querySelector('.add-spice');
  add.onclick=()=>{
    const row=document.createElement('div');
-   row.innerHTML='<input name="custom" maxlength="90" placeholder="Condiment name" aria-label="Condiment name"><button type="button" aria-label="Remove condiment">×</button>';
+   row.innerHTML='<input name="custom" maxlength="90" placeholder="Item name" aria-label="Item name"><button type="button" aria-label="Remove item">×</button>';
    const input=row.querySelector('input');
    row.querySelector('button').onclick=()=>{row.remove();add.focus()};
    input.onkeydown=e=>{
      if(e.key==='Enter'&&!e.isComposing){e.preventDefault();add.click()}
    };
    rows.append(row);
+   if(search.value && !area.querySelector('.no-pantry').hidden){
+     input.value=search.value.trim();
+     search.value='';
+     search.oninput();
+   }
    input.focus();
    rows.scrollTop=rows.scrollHeight;
  };

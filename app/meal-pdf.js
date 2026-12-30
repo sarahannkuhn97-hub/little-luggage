@@ -67,7 +67,22 @@ async function mealPDF(t,logo,printPages=null){
  };
  compactStart();
  if(!t.meals.length){text('No meals planned yet.',36,y);y+=32}
- const cols=[36,132,269,414,559];
+ const cols=[36,118,265,412,559];
+ function dishLines(dishes,width){
+   if(!dishes.length)return [{str:'–',font:body,size:10}];
+   const lines=[];
+   for(const dish of dishes){
+     const add=(str,font,size)=>wrap(str,width,font,size).forEach(str=>lines.push({str,font,size}));
+     add(dish.name,bold,10);
+     if(dish.prepared)add('Pre-packed',body,9.5);
+     else {
+       const names=(dish.ingredients||[]).filter(i=>!i.condimentId).map(i=>i.name).filter(Boolean);
+       if(names.length)add(names.join(', '),body,9.5);
+     }
+     if(dish.supplies?.length)add('Supplies: '+dish.supplies.map(i=>i.name).join(', '),body,9.5);
+   }
+   return lines;
+ }
  for(const group of ['family','baby']){
    const meals=t.meals.filter(m=>m.group===group);
    if(!meals.length)continue;
@@ -79,31 +94,32 @@ async function mealPDF(t,logo,printPages=null){
      y+=16;box(36,y,523,1,pine);y+=1;
    };
    for(const [index,d] of dates.entries()){
-     const cells=['breakfast','lunch','supper'].map((slot,i)=>wrap(meals.filter(m=>m.date===d&&m.slot===slot).map(m=>m.name+(m.prepared?' (pre-packed)':'')).join(' + ')||'–',cols[i+2]-cols[i+1]-9,body,10));
+     const cells=['breakfast','lunch','supper'].map((slot,i)=>dishLines(meals.filter(m=>m.date===d&&m.slot===slot),cols[i+2]-cols[i+1]-10));
      let first=true;
      while(cells.some(c=>c.length)){
        if(y+(index===0?43:0)+Math.min(300,Math.max(...cells.map(c=>c.length))*12+12)>787){compactStart();heading()}
        else if(index===0&&first)heading();
        const count=Math.min(Math.max(...cells.map(c=>c.length)),Math.floor((787-y-12)/12));
        text(new Date(d+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',month:'short',day:'numeric'}),39,y+6,10,bold,pine);
-       cells.forEach((lines,i)=>lines.splice(0,count).forEach((line,j)=>text(line,cols[i+1]+3,y+6+12*j,10)));
+       cells.forEach((lines,i)=>lines.splice(0,count).forEach((line,j)=>text(line.str,cols[i+1]+3,y+6+12*j,line.size,line.font,line.font===bold?pine:ink)));
        y+=count*12+12;box(36,y,523,.6,edge);first=false;
      }
    }
-   y+=14;
+   y+=10;
  }
  // Guests receive separate, permission-filtered rows without the host's packing data.
  const food=t.guestAccess
    ? (['food','all'].includes(t.guestAccess.shopping) ? (t.sharedShopping||[]).filter(i=>i.measured!=null&&!i.bought).map(i=>({...i,needsBuying:true})) : [])
-   : (t.items||[]).filter(i=>(i.mealKey||i.condiment)&&!(i.needsBuying?i.bought:i.packed));
+   : (t.items||[]).filter(i=>(i.mealKey||i.condiment)&&!(i.condiment && i.bought?i.packed:i.needsBuying?i.bought:i.packed))
+       .map(i=>i.condiment&&i.bought?{...i,needsBuying:false,doneQuantity:0}:i);
  const list=buy=>food.filter(i=>!!i.needsBuying===buy).map(i=>{
   const left=Math.round(((i.quantity||1)-(i.doneQuantity||0))*1000)/1000;
-  return {name:i.name+(i.measured?'  '+left+' '+(i.unit||''):left>1?' × '+left:''),group:t.guestAccess?'Shared':i.condiment?'Condiments':i.category==='baby'?'Baby':'Family'}
+  return {name:i.name+(i.measured?'  '+left+' '+(i.unit||''):left>1?' × '+left:''),group:t.guestAccess?'Shared':i.condiment?'Self-catering':i.category==='baby'?'Baby':'Family'}
  }).sort((a,b)=>a.name.localeCompare(b.name));
  let lists=[list(true),list(false)];
  do{
-   const height=32+Math.max(...lists.map(list=>list.reduce((a,it)=>a+9+wrap(it.name,156,body,10).length*12,0)));
-   if(y+Math.min(Math.max(height,60),550)>785)start('FOOD CHECKLIST');
+   const height=32+Math.max(...lists.map(list=>list.reduce((a,it)=>a+5+wrap(it.name,156,body,10).length*12,0)));
+   if(y+Math.min(Math.max(height,60),550)>785)start('TRIP CHECKLIST');
    for(let i=0;i<2;i++){
     const x=36+i*269,items=lists[i];
     text(i?'To pack':'To buy',x,y,18,title,pine);
@@ -114,13 +130,13 @@ async function mealPDF(t,logo,printPages=null){
       text(hidden?'This list is not shared.':'Nothing left on this list.',x+10,pos,11,body,muted);
     }
     while(items.length){
-     const item=items[0],lines=wrap(item.name,156,body,10),h=9+lines.length*12;
+     const item=items[0],lines=wrap(item.name,156,body,10),h=5+lines.length*12;
      if(h>550)throw new Error('Food item is too long for the printed page.');
      if(pos+h>785)break;
-     element('rect',{x:x+7,y:pos+5,width:11,height:11,stroke:css(muted),fill:'none'});
-     p.drawRectangle({x:x+7,y:842-pos-16,width:11,height:11,borderWidth:1,borderColor:muted});
-     lines.forEach((line,k)=>text(line,x+26,pos+4+12*k,10));
-     text(item.group,x+244-bold.widthOfTextAtSize(item.group,9),pos+5,9,bold,muted);
+     element('rect',{x:x+7,y:pos+3,width:10,height:10,stroke:css(muted),fill:'none'});
+     p.drawRectangle({x:x+7,y:842-pos-13,width:10,height:10,borderWidth:1,borderColor:muted});
+     lines.forEach((line,k)=>text(line,x+26,pos+2+12*k,10));
+     text(item.group,x+244-bold.widthOfTextAtSize(item.group,9),pos+3,9,bold,muted);
      pos+=h;box(x,pos,254,.6,edge);items.shift()
     }
    }

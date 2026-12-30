@@ -8,7 +8,7 @@ const logo = readFileSync(new URL('../web/icons/boy-and-suitcase-oat-192.png', i
 const trip = {
   name:'Test trip', departure:'2027-01-03', returnDate:'2027-01-06',
   meals:[{name:'Porridge',date:'2027-01-03',slot:'breakfast',group:'baby'},
-    {name:'Cheese toasties',date:'2027-01-03',slot:'lunch',group:'family'}],
+    {name:'Cheese toasties',ingredients:[{name:'Bread'},{name:'Cheese'},{name:'Pepper',condimentId:'x'}],date:'2027-01-03',slot:'lunch',group:'family'}],
   items:[
     {name:'Salt',condiment:true},
     {name:'Oats',mealKey:'oats',category:'baby',needsBuying:true},
@@ -29,6 +29,8 @@ async function pages(data){
   return pdf.getPageCount();
 }
 assert.equal(await pages(trip),1);
+assert.equal(printed[printed.indexOf('Cheese toasties')+1],'Bread, Cheese');
+assert.ok(!printed.includes('Pepper'));
 assert.ok(printed.indexOf('Family meals')<printed.indexOf('Baby meals'));
 for(const name of ['Oats','Salt','To buy','To pack','Cheese toasties','Porridge'])assert.ok(printed.includes(name));
 for(const name of ['Already bought','Already packed','Unrelated'])assert.ok(!printed.includes(name));
